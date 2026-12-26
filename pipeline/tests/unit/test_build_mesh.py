@@ -1,0 +1,210 @@
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+import trimesh
+
+from pipeline.errors import InputError, StageError
+from pipeline.schema import DiecastMeshSpec, Manifest
+from pipeline.stages.build_mesh import run_build_mesh
+
+
+def _box_spec(length: float = 70.0, width: float = 30.0, height: float = 20.0) -> DiecastMeshSpec:
+    return DiecastMeshSpec.model_validate(
+        {
+            "name": "Test Box Car",
+            "casting": "Box",
+            "modelNumber": "TST01",
+            "dimensionsMm": {"length": length, "width": width, "height": height},
+            "parts": [
+                {
+                    "name": "body",
+                    "recolorable": True,
+                    "material": {"baseColorHex": "#c81e1e", "metallic": 0.5, "roughness": 0.4},
+                    "primitives": [
+                        {
+                            "kind": "box",
+                            "size": [width, height, length],
+                            "offset": [0.0, 50.0, 0.0],
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+
+
+def _batmobile_like_spec() -> DiecastMeshSpec:
+    return DiecastMeshSpec.model_validate(
+        {
+            "name": "THE DARK KNIGHT BATMOBILE",
+            "casting": "Batmobile (The Dark Knight Tumbler)",
+            "modelNumber": "JJL13-N7C5",
+            "dimensionsMm": {"length": 72.0, "width": 32.0, "height": 22.0},
+            "parts": [
+                {
+                    "name": "body",
+                    "recolorable": True,
+                    "material": {"baseColorHex": "#20242a", "metallic": 0.4, "roughness": 0.55},
+                    "primitives": [
+                        {
+                            "kind": "loft",
+                            "stations": [
+                                {"z": -36.0, "halfWidthBottom": 10.0, "halfWidthTop": 5.0, "yBottom": 3.0, "yTop": 7.5, "crown": 0.4},
+                                {"z": -16.0, "halfWidthBottom": 13.5, "halfWidthTop": 9.0, "yBottom": 3.0, "yTop": 14.0, "crown": 1.0},
+                                {"z": 8.0, "halfWidthBottom": 15.0, "halfWidthTop": 10.5, "yBottom": 3.5, "yTop": 19.0, "crown": 1.1},
+                                {"z": 34.0, "halfWidthBottom": 12.0, "halfWidthTop": 7.0, "yBottom": 4.5, "yTop": 16.0, "crown": 0.5},
+                            ],
+                        },
+                        {
+                            "kind": "extrude",
+                            "axis": "x",
+                            "points2d": [[12.0, 16.0], [36.0, 22.0], [35.0, 14.0], [14.0, 12.0]],
+                            "depth": 2.2,
+                            "offset": [10.0, 0.0, 0.0],
+                            "mirrorX": True,
+                        },
+                    ],
+                },
+                {
+                    "name": "glass",
+                    "recolorable": False,
+                    "material": {"baseColorHex": "#22303c", "metallic": 0.2, "roughness": 0.15, "opacity": 0.85},
+                    "primitives": [
+                        {
+                            "kind": "loft",
+                            "stations": [
+                                {"z": -15.0, "halfWidthBottom": 6.5, "halfWidthTop": 4.5, "yBottom": 13.0, "yTop": 15.5, "crown": 0.6},
+                                {"z": -2.0, "halfWidthBottom": 8.0, "halfWidthTop": 5.5, "yBottom": 14.0, "yTop": 20.0, "crown": 1.0},
+                                {"z": 10.0, "halfWidthBottom": 7.5, "halfWidthTop": 4.0, "yBottom": 14.5, "yTop": 18.5, "crown": 0.5},
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "name": "wheels",
+                    "recolorable": False,
+                    "material": {"baseColorHex": "#141619", "metallic": 0.1, "roughness": 0.8},
+                    "primitives": [
+                        {
+                            "kind": "wheel_set",
+                            "frontZ": -22.0,
+                            "rearZ": 22.0,
+                            "trackHalfWidth": 13.0,
+                            "frontRadius": 5.5,
+                            "rearRadius": 7.0,
+                            "frontWidth": 4.2,
+                            "rearWidth": 6.4,
+                        }
+                    ],
+                },
+            ],
+        }
+    )
+
+
+def test_build_mesh_box_round_trip_and_grounding(tmp_path: Path) -> None:
+    spec = _box_spec(70.0, 30.0, 20.0)
+    manifest = run_build_mesh(
+        spec=spec,
+        slug="test-box",
+        source_photo_count=2,
+        work_dir=tmp_path / "work",
+        library_dir=tmp_path / "library",
+    )
+    glb_path = tmp_path / "library" / "test-box" / "model.glb"
+    manifest_path = tmp_path / "library" / "test-box" / "manifest.json"
+    assert glb_path.exists()
+    assert manifest_path.exists()
+
+    parsed = Manifest.model_validate_json(manifest_path.read_text())
+    assert parsed.schemaVersion == 1
+    assert parsed.parts[0].name == "body"
+    assert parsed.parts[0].recolorable is True
+    assert manifest.dimensionsMm.length == pytest.approx(70.0, abs=0.1)
+    assert manifest.dimensionsMm.width == pytest.approx(30.0, abs=0.1)
+    assert manifest.dimensionsMm.height == pytest.approx(20.0, abs=0.1)
+
+    loaded = trimesh.load(glb_path, force="scene")
+    bounds = loaded.bounds
+    assert bounds is not None
+    # Base at y = 0, centered on x and z (within tolerance, in metres)
+    assert bounds[0][1] == pytest.approx(0.0, abs=1e-4)
+    center_xz = (bounds[0][[0, 2]] + bounds[1][[0, 2]]) / 2.0
+    assert np.allclose(center_xz, [0.0, 0.0], atol=1e-4)
+    extents_mm = (bounds[1] - bounds[0]) * 1000.0
+    assert extents_mm[0] == pytest.approx(30.0, abs=0.1)
+    assert extents_mm[1] == pytest.approx(20.0, abs=0.1)
+    assert extents_mm[2] == pytest.approx(70.0, abs=0.1)
+
+
+def test_build_mesh_batmobile_multi_part_face_count(tmp_path: Path) -> None:
+    spec = _batmobile_like_spec()
+    manifest = run_build_mesh(
+        spec=spec,
+        slug="the-dark-knight-batmobile",
+        source_photo_count=0,
+        work_dir=tmp_path / "work",
+        library_dir=tmp_path / "library",
+    )
+    assert [p.name for p in manifest.parts] == ["body", "glass", "wheels"]
+    assert [p.recolorable for p in manifest.parts] == [True, False, False]
+
+    scene = trimesh.load(tmp_path / "library" / "the-dark-knight-batmobile" / "model.glb", force="scene")
+    total_faces = sum(len(g.faces) for g in scene.geometry.values())
+    assert 500 <= total_faces <= 150_000
+
+
+def test_build_mesh_rejects_bad_slug_and_leaves_library_unchanged(tmp_path: Path) -> None:
+    lib = tmp_path / "library"
+    lib.mkdir()
+    existing = lib / "existing-car"
+    existing.mkdir()
+    (existing / "manifest.json").write_text(json.dumps({"keep": True}))
+
+    with pytest.raises(InputError):
+        run_build_mesh(
+            spec=_box_spec(),
+            slug="../escape",
+            source_photo_count=0,
+            work_dir=tmp_path / "work",
+            library_dir=lib,
+        )
+    assert (existing / "manifest.json").read_text() == json.dumps({"keep": True})
+
+
+def test_build_mesh_empty_geometry_leaves_existing_entry_intact(tmp_path: Path) -> None:
+    lib = tmp_path / "library"
+    target = lib / "batmobile"
+    target.mkdir(parents=True)
+    (target / "manifest.json").write_text("ORIGINAL")
+
+    bad_spec = DiecastMeshSpec.model_validate(
+        {
+            "name": "Bad",
+            "casting": "Bad",
+            "modelNumber": "B0",
+            "dimensionsMm": {"length": 70.0, "width": 30.0, "height": 20.0},
+            "parts": [
+                {
+                    "name": "body",
+                    "recolorable": True,
+                    "material": {"baseColorHex": "#111111"},
+                    "primitives": [
+                        {"kind": "raw_mesh", "vertices": [], "faces": []}
+                    ],
+                }
+            ],
+        }
+    )
+
+    with pytest.raises(StageError):
+        run_build_mesh(
+            spec=bad_spec,
+            slug="batmobile",
+            source_photo_count=0,
+            work_dir=tmp_path / "work",
+            library_dir=lib,
+        )
+    assert (target / "manifest.json").read_text() == "ORIGINAL"

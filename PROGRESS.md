@@ -15,3 +15,9 @@
 - [x] Next.js `web/` with `bun`, `three`, `@types/three`, `@google/genai`, `vitest`, `@testing-library/react`, `@playwright/test`.
 - [x] Python `.venv` with `google-genai`, `numpy`, `trimesh`, `pydantic`, `pillow`, `pytest`, `ruff`.
 - [x] Phase 1 Gate (`make test && make lint`) passed.
+
+## Phase 2: Gemini 3D Pipeline (`pipeline/`)
+- [x] `errors.py`, `config.py`, `schema.py`, `gemini_client.py` (`google-genai` structured output).
+- [x] Stages: `validate` -> `analyze` -> `synthesize` -> `build_mesh` + `--from` resumption & exit codes 0/2/3.
+- [x] Unit tests (`14 passed`) + integration tests (`2 passed`) + `ruff check pipeline` passed.
+- [x] Live Gemini API test run on `THE DARK KNIGHT BATMOBILE` (`JJL13-N7C5`): generated `library/the-dark-knight-batmobile/model.glb` (`81.75 x 37.78 x 20.53 mm`, 5 parts: `body`, `glass`, `wheels`, `chassis`, `trim`).
