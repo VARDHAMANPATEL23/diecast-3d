@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { DEFAULT_FINISH_SETTINGS, type FinishSettings } from "@/components/ColorPicker";
 import type { ManifestPart } from "@/lib/library";
 
 export interface TestDisposeHooks {
@@ -18,6 +19,7 @@ interface ViewerProps {
   glbUrl: string | null;
   parts: ManifestPart[];
   selectedColors: Record<string, string>;
+  finishSettings?: FinishSettings;
   carName: string;
   compact?: boolean;
   _testDisposeHooks?: TestDisposeHooks;
@@ -27,6 +29,7 @@ export function Viewer({
   glbUrl,
   parts,
   selectedColors,
+  finishSettings = DEFAULT_FINISH_SETTINGS,
   carName,
   compact = false,
   _testDisposeHooks,
@@ -47,8 +50,13 @@ export function Viewer({
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const applyColors = useCallback(
-    (root: THREE.Object3D | null, colors: Record<string, string>, partList: ManifestPart[]) => {
+  const applyMaterials = useCallback(
+    (
+      root: THREE.Object3D | null,
+      colors: Record<string, string>,
+      partList: ManifestPart[],
+      finish: FinishSettings,
+    ) => {
       if (!root) return;
       const recolorableNames = new Set(partList.filter((p) => p.recolorable).map((p) => p.name));
 
@@ -56,24 +64,76 @@ export function Viewer({
         if (!(obj instanceof THREE.Mesh)) return;
         const partName =
           obj.name || obj.parent?.name || (recolorableNames.has("model") ? "model" : "");
+        const isRecolorable = recolorableNames.has(partName) || recolorableNames.has("model");
         const matchedName = recolorableNames.has(partName)
           ? partName
           : recolorableNames.has("model")
             ? "model"
             : null;
-        if (!matchedName) return;
+
+        // Upgrade MeshStandardMaterial -> MeshPhysicalMaterial once so clearcoat works cleanly
+        if (
+          obj.material instanceof THREE.MeshStandardMaterial &&
+          !(obj.material instanceof THREE.MeshPhysicalMaterial)
+        ) {
+          const std = obj.material;
+          const phys = new THREE.MeshPhysicalMaterial({
+            name: std.name,
+            color: std.color,
+            map: std.map,
+            roughness: std.roughness,
+            metalness: std.metalness,
+            roughnessMap: std.roughnessMap,
+            metalnessMap: std.metalnessMap,
+            aoMap: std.aoMap,
+            aoMapIntensity: std.aoMapIntensity,
+            normalMap: std.normalMap,
+            transparent: std.transparent,
+            opacity: std.opacity,
+            clearcoat: isRecolorable ? finish.clearcoat : 0.15,
+            clearcoatRoughness: 0.12,
+            envMapIntensity: finish.envIntensity,
+          });
+          phys.userData.originalColor = std.color.clone();
+          phys.userData.originalRoughness = std.roughness;
+          phys.userData.originalMetalness = std.metalness;
+          std.dispose();
+          obj.material = phys;
+        }
 
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const mat of mats) {
           if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
           if (!mat.userData.originalColor) {
             mat.userData.originalColor = mat.color.clone();
+            mat.userData.originalRoughness = mat.roughness;
+            mat.userData.originalMetalness = mat.metalness;
           }
-          const hex = colors[matchedName];
-          if (hex) {
-            mat.color.set(hex);
-          } else {
-            mat.color.copy(mat.userData.originalColor as THREE.Color);
+
+          mat.envMapIntensity = finish.envIntensity;
+          mat.aoMapIntensity = finish.aoIntensity;
+
+          if (matchedName) {
+            const hex = colors[matchedName];
+            if (hex) {
+              mat.color.set(hex);
+            } else {
+              mat.color.copy(mat.userData.originalColor as THREE.Color);
+            }
+            if (finish.roughness !== null) {
+              mat.roughness = finish.roughness;
+            } else {
+              mat.roughness = (mat.userData.originalRoughness as number) ?? 0.35;
+            }
+            if (finish.metalness !== null) {
+              mat.metalness = finish.metalness;
+            } else {
+              mat.metalness = (mat.userData.originalMetalness as number) ?? 0.4;
+            }
+            if (mat instanceof THREE.MeshPhysicalMaterial) {
+              mat.clearcoat = finish.clearcoat;
+              mat.clearcoatRoughness = Math.max(0.05, finish.roughness ?? 0.12);
+            }
           }
           mat.needsUpdate = true;
         }
@@ -83,8 +143,8 @@ export function Viewer({
   );
 
   useEffect(() => {
-    applyColors(modelRootRef.current, selectedColors, parts);
-  }, [applyColors, selectedColors, parts]);
+    applyMaterials(modelRootRef.current, selectedColors, parts, finishSettings);
+  }, [applyMaterials, selectedColors, parts, finishSettings]);
 
   const handleResetView = () => {
     if (!cameraRef.current || !controlsRef.current) return;
@@ -117,11 +177,11 @@ export function Viewer({
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(width, height);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.15;
+      renderer.toneMappingExposure = 1.18;
       host.innerHTML = "";
       host.appendChild(renderer.domElement);
 
-      const camera = new THREE.PerspectiveCamera(38, width / height, 0.001, 10);
+      const camera = new THREE.PerspectiveCamera(36, width / height, 0.001, 10);
       cameraRef.current = camera;
       scene.background = new THREE.Color(0x232d2a);
 
@@ -130,27 +190,26 @@ export function Viewer({
       envTarget = pmrem.fromScene(roomEnv, 0.04);
       scene.environment = envTarget.texture;
 
-      const hemi = new THREE.HemisphereLight(0xf3f2ec, 0x2a3531, 1.2);
+      const hemi = new THREE.HemisphereLight(0xf6f4ee, 0x26302c, 1.1);
       scene.add(hemi);
 
-      const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
-      keyLight.position.set(1.5, 2.4, 1.8);
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
+      keyLight.position.set(1.5, 2.5, 1.8);
       scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight(0x9fc7b8, 1.1);
+      const rimLight = new THREE.DirectionalLight(0x9fc7b8, 1.05);
       rimLight.position.set(-1.6, 1.2, -1.6);
       scene.add(rimLight);
 
-      const fillLight = new THREE.DirectionalLight(0xe3e2da, 0.75);
+      const fillLight = new THREE.DirectionalLight(0xe3e2da, 0.7);
       fillLight.position.set(-1.2, 0.8, 1.5);
       scene.add(fillLight);
 
-      // Subtle matte studio turntable plinth beneath the car base (y=0)
       const plinthGeo = new THREE.CylinderGeometry(0.065, 0.068, 0.002, 48);
       const plinthMat = new THREE.MeshStandardMaterial({
-        color: 0x2c3834,
+        color: 0x2b3632,
         roughness: 0.88,
-        metalness: 0.12,
+        metalness: 0.1,
       });
       const plinth = new THREE.Mesh(plinthGeo, plinthMat);
       plinth.name = "__studio_plinth";
@@ -169,6 +228,12 @@ export function Viewer({
         glbUrl,
         (gltf) => {
           if (disposed) return;
+          // Ensure uv1 exists for Three.js aoMap compatibility across glTF exporters
+          gltf.scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh && obj.geometry.attributes.uv && !obj.geometry.attributes.uv1) {
+              obj.geometry.setAttribute("uv1", obj.geometry.attributes.uv);
+            }
+          });
           modelRootRef.current = gltf.scene;
           scene.add(gltf.scene);
 
@@ -179,7 +244,7 @@ export function Viewer({
           box.getSize(size);
 
           const maxDim = Math.max(size.x, size.y, size.z, 0.04);
-          const dist = maxDim * 1.75;
+          const dist = maxDim * 1.7;
           defaultTargetRef.current.copy(center);
           defaultCamPosRef.current.set(
             center.x + dist * 0.78,
@@ -190,7 +255,7 @@ export function Viewer({
           controls?.target.copy(defaultTargetRef.current);
           controls?.update();
 
-          applyColors(gltf.scene, selectedColors, parts);
+          applyMaterials(gltf.scene, selectedColors, parts, finishSettings);
           setStatus("ready");
         },
         undefined,

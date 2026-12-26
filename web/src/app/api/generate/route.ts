@@ -3,6 +3,7 @@ import { generateCarMeshSpec, type UploadedPhotoInput } from "@/lib/gemini";
 import { ImageValidationError, validateUploadedImage } from "@/lib/imageValidation";
 import { isValidSlug, slugify, writeLibraryModelAtomic } from "@/lib/library";
 import { buildGlbFromMeshSpec } from "@/lib/meshBuilder";
+import { fetchWikiReferencePhotos } from "@/lib/wiki";
 
 export async function POST(request: Request): Promise<NextResponse> {
   try {
@@ -39,6 +40,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     const slug = rawSlug || slugify(name || modelNumber);
     if (!isValidSlug(slug)) {
       return NextResponse.json({ error: "Invalid slug." }, { status: 400 });
+    }
+
+    const queryText = [name, modelNumber].filter(Boolean).join(" ").trim();
+    if (photos.length < 5 && queryText.length >= 2) {
+      const refs = await fetchWikiReferencePhotos(queryText, Math.max(1, 5 - photos.length));
+      photos.push(...refs);
     }
 
     const spec = await generateCarMeshSpec({

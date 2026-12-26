@@ -1,4 +1,4 @@
-"""Pydantic schemas for Gemini analysis, 3D mesh specifications, and manifests."""
+"""Pydantic schemas for Gemini analysis, 3D mesh specifications, PBR liveries, and manifests."""
 
 from typing import Annotated, Literal
 
@@ -20,6 +20,15 @@ class PartManifest(BaseModel):
     recolorable: bool = False
 
 
+class TextureManifest(BaseModel):
+    """Relative paths to editable PBR texture maps saved alongside model.glb."""
+
+    baseColor: str = "textures/base_color.png"
+    metallicRoughness: str = "textures/metallic_roughness.png"
+    occlusion: str = "textures/occlusion.png"
+    livery: str = "textures/livery.json"
+
+
 class Manifest(BaseModel):
     """Library entry manifest (schemaVersion 1)."""
 
@@ -31,9 +40,28 @@ class Manifest(BaseModel):
     dimensionsMm: DimensionsMm
     parts: list[PartManifest] = Field(min_length=1)
     glbPath: str = "model.glb"
+    textures: TextureManifest | None = None
     sourcePhotoCount: int = Field(ge=0)
     createdAt: str
     generator: str = "gemini-api"
+
+
+class LiverySpec(BaseModel):
+    """Editable PBR surface, livery decals, specular, and AO configuration."""
+
+    bodyColorHex: str = Field(default="#c8281c", pattern=r"^#[0-9a-fA-F]{6}$")
+    roofColorHex: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    accentColorHex: str = Field(default="#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")
+    sideBadgeText: str = ""
+    frontBadgeText: str = ""
+    hasSunroof: bool = False
+    sunroofColorHex: str = Field(default="#1b1e22", pattern=r"^#[0-9a-fA-F]{6}$")
+    headlightStyle: Literal["round", "twin", "hidden", "bar"] = "round"
+    taillightStyle: Literal["vertical", "bar", "round"] = "vertical"
+    stripeStyle: Literal["none", "center", "side", "v_nose"] = "none"
+    paintFinish: Literal["gloss", "metallic", "matte", "satin"] = "gloss"
+    clearcoat: float = Field(default=0.85, ge=0.0, le=1.0)
+    aoStrength: float = Field(default=0.75, ge=0.0, le=1.0)
 
 
 class CarAnalysis(BaseModel):
@@ -58,12 +86,14 @@ class MeshMaterialSpec(BaseModel):
 
 
 class LoftStation(BaseModel):
-    """Cross-section station along longitudinal Z axis (mm)."""
+    """Multi-beltline cross-section station along longitudinal Z axis (mm)."""
 
     z: float
     halfWidthBottom: float = Field(ge=0.0)
+    halfWidthBelt: float | None = Field(default=None, ge=0.0)
     halfWidthTop: float = Field(ge=0.0)
     yBottom: float
+    yBelt: float | None = None
     yTop: float
     crown: float = 0.0
 
@@ -73,12 +103,12 @@ class LoftPrimitive(BaseModel):
 
     kind: Literal["loft"]
     stations: list[LoftStation] = Field(min_length=2)
-    subdivisions: int = Field(default=28, ge=4, le=96)
-    radialSegments: int = Field(default=12, ge=4, le=32)
+    subdivisions: int = Field(default=36, ge=4, le=96)
+    radialSegments: int = Field(default=16, ge=4, le=32)
 
 
 class WheelSetPrimitive(BaseModel):
-    """Four-wheel diecast axle assembly with tires and spoked rims."""
+    """Four-wheel diecast axle assembly with tires and recessed spoked rims."""
 
     kind: Literal["wheel_set"]
     frontZ: float
@@ -134,7 +164,12 @@ class RawMeshPrimitive(BaseModel):
 
 
 PrimitiveSpec = Annotated[
-    LoftPrimitive | WheelSetPrimitive | ExtrudeProfilePrimitive | BoxPrimitive | CylinderPrimitive | RawMeshPrimitive,
+    LoftPrimitive
+    | WheelSetPrimitive
+    | ExtrudeProfilePrimitive
+    | BoxPrimitive
+    | CylinderPrimitive
+    | RawMeshPrimitive,
     Field(discriminator="kind"),
 ]
 
@@ -155,4 +190,5 @@ class DiecastMeshSpec(BaseModel):
     casting: str
     modelNumber: str = ""
     dimensionsMm: DimensionsMm
+    livery: LiverySpec | None = None
     parts: list[MeshPartSpec]

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "slug": "kool-kombi-80th",
+  "name": "Hot Wheels Kool Kombi 80th Anniversary",
+  "casting": "Kool Kombi",
+  "modelNumber": "Unknown",
+  "dimensionsMm": {
+    "length": 70.0,
+    "width": 30.0,
+    "height": 27.64
+  },
+  "parts": [
+    {
+      "name": "body",
+      "recolorable": true
+    },
+    {
+      "name": "glass",
+      "recolorable": false
+    },
+    {
+      "name": "wheels",
+      "recolorable": false
+    },
+    {
+      "name": "chassis",
+      "recolorable": false
+    },
+    {
+      "name": "trim",
+      "recolorable": false
+    }
+  ],
+  "glbPath": "model.glb",
+  "textures": {
+    "baseColor": "textures/base_color.png",
+    "metallicRoughness": "textures/metallic_roughness.png",
+    "occlusion": "textures/occlusion.png",
+    "livery": "textures/livery.json"
+  },
+  "sourcePhotoCount": 5,
+  "createdAt": "2026-12-26T07:20:08.633188+00:00",
+  "generator": "gemini-api"
+}

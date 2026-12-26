@@ -1,0 +1,15 @@
+{
+  "bodyColorHex": "#D0312D",
+  "roofColorHex": "#FFFFFF",
+  "accentColorHex": "#E0E0E0",
+  "sideBadgeText": "80 MATTEL",
+  "frontBadgeText": "VW",
+  "hasSunroof": true,
+  "sunroofColorHex": "#1A1A1A",
+  "headlightStyle": "round",
+  "taillightStyle": "bar",
+  "stripeStyle": "none",
+  "paintFinish": "metallic",
+  "clearcoat": 0.9,
+  "aoStrength": 0.6
+}

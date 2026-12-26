@@ -7,7 +7,11 @@ import type { CarManifest } from "@/lib/library";
 import type { WikiCarDetails } from "@/lib/wiki";
 import { CarDetails } from "@/components/CarDetails";
 import { CloudGenerator } from "@/components/CloudGenerator";
-import { ColorPicker } from "@/components/ColorPicker";
+import {
+  ColorPicker,
+  DEFAULT_FINISH_SETTINGS,
+  type FinishSettings,
+} from "@/components/ColorPicker";
 
 const Viewer = dynamic(() => import("@/components/Viewer").then((m) => m.Viewer), {
   ssr: false,
@@ -37,6 +41,7 @@ export function CarWorkspace({
   const [wiki, setWiki] = useState<WikiCarDetails | null>(initialWiki);
   const [wikiError, setWikiError] = useState<string | null>(initialWikiError);
   const [selectedColors, setSelectedColors] = useState<Record<string, string>>({});
+  const [finishSettings, setFinishSettings] = useState<FinishSettings>(DEFAULT_FINISH_SETTINGS);
 
   const displayName = manifest?.name || wiki?.name || titleQuery || slug.replace(/-/g, " ");
   const glbUrl = manifest ? `/api/models/${manifest.slug}/glb?v=${encodeURIComponent(manifest.createdAt)}` : null;
@@ -85,16 +90,22 @@ export function CarWorkspace({
               glbUrl={glbUrl}
               parts={manifest?.parts ?? []}
               selectedColors={selectedColors}
+              finishSettings={finishSettings}
               carName={displayName}
             />
             {manifest ? (
               <ColorPicker
                 parts={manifest.parts}
                 selectedColors={selectedColors}
+                finishSettings={finishSettings}
                 onColorChange={(part, hex) =>
                   setSelectedColors((prev) => ({ ...prev, [part]: hex }))
                 }
-                onReset={() => setSelectedColors({})}
+                onFinishChange={setFinishSettings}
+                onReset={() => {
+                  setSelectedColors({});
+                  setFinishSettings(DEFAULT_FINISH_SETTINGS);
+                }}
               />
             ) : null}
           </div>

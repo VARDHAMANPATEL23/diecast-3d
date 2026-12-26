@@ -248,3 +248,86 @@ export async function getCar(rawTitle: string): Promise<WikiCarDetails> {
   detailCache.set(cacheKey, { value: details, expiresAt: Date.now() + CACHE_TTL_MS });
   return details;
 }
+
+export async function fetchWikiReferencePhotos(
+  query: string,
+  maxImages = 3,
+): Promise<Array<{ bytes: Uint8Array; mimeType: "image/jpeg" | "image/png" }>> {
+  const clean = query.trim();
+  if (clean.length < 2 || isTestEnvironment()) return [];
+  try {
+    const hits = await searchCars(clean);
+    if (hits.length === 0) return [];
+    const title = hits[0].title;
+    const pageData = (await wikiFetchJson({
+      action: "query",
+      titles: title,
+      prop: "pageimages|images",
+      pithumbsize: "900",
+      imlimit: "12",
+    })) as {
+      query?: {
+        pages?: Record<
+          string,
+          { thumbnail?: { source?: string }; images?: Array<{ title?: string }> }
+        >;
+      };
+    };
+
+    const page = Object.values(pageData.query?.pages ?? {})[0];
+    if (!page) return [];
+    const urls: string[] = [];
+    if (page.thumbnail?.source?.startsWith("http")) {
+      urls.push(page.thumbnail.source);
+    }
+    const fileTitles = (page.images ?? [])
+      .map((i) => i.title)
+      .filter(
+        (t): t is string =>
+          Boolean(t) &&
+          /\.(jpe?g|png)$/i.test(t!) &&
+          !/logo|icon/i.test(t!),
+      )
+      .slice(0, 6);
+
+    if (fileTitles.length > 0) {
+      const infoData = (await wikiFetchJson({
+        action: "query",
+        titles: fileTitles.join("|"),
+        prop: "imageinfo",
+        iiprop: "url",
+      })) as {
+        query?: { pages?: Record<string, { imageinfo?: Array<{ url?: string }> }> };
+      };
+      for (const p of Object.values(infoData.query?.pages ?? {})) {
+        const u = p.imageinfo?.[0]?.url;
+        if (u && u.startsWith("http") && !urls.includes(u)) urls.push(u);
+      }
+    }
+
+    const out: Array<{ bytes: Uint8Array; mimeType: "image/jpeg" | "image/png" }> = [];
+    for (const url of urls) {
+      if (out.length >= maxImages) break;
+      const res = await fetch(url, {
+        headers: { "User-Agent": USER_AGENT },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      }).catch(() => null);
+      if (!res || !res.ok) continue;
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+        out.push({ bytes: buf, mimeType: "image/jpeg" });
+      } else if (
+        buf.length >= 8 &&
+        buf[0] === 0x89 &&
+        buf[1] === 0x50 &&
+        buf[2] === 0x4e &&
+        buf[3] === 0x47
+      ) {
+        out.push({ bytes: buf, mimeType: "image/png" });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}

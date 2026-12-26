@@ -1,5 +1,6 @@
 """Google Gemini API client for multimodal car analysis and 3D mesh synthesis."""
 
+import time
 from pathlib import Path
 from typing import Any
 
@@ -11,9 +12,9 @@ from pipeline.errors import GeminiError
 from pipeline.schema import CarAnalysis, DiecastMeshSpec
 
 ANALYZE_SYSTEM_PROMPT = """You are an expert diecast car industrial designer and reverse-engineering specialist.
-Analyze the provided diecast car photos and/or casting name and model number.
-Return accurate 1:64 scale physical dimensions in millimetres (typical Hot Wheels cars are 65-80 mm long, 26-35 mm wide, 17-28 mm tall),
-an accurate silhouette summary, and part palette hex colors (body, glass, wheels, chassis, trim)."""
+Carefully inspect EVERY attached photograph (and external reference images) of the diecast car.
+Extract exact 1:64 scale physical dimensions in millimetres (e.g. VW Kool Kombi is ~60x28x27 mm; muscle cars ~72x31x21 mm; Batmobile Tumbler ~78x37x21 mm),
+exact body/roof/wheel/trim hex colors, side decals/numbers, badges, sunroof, exhaust/wheelie bar/wing cues, and wheel sizes."""
 
 SYNTHESIZE_SYSTEM_PROMPT = """You are an expert 3D CAD / glTF mesh engineer building a detailed multi-part 3D diecast model in millimetres.
 Coordinate convention:
@@ -21,11 +22,13 @@ Coordinate convention:
 - X is left/right width (centered around 0)
 - Z is front-to-back length (-length/2 is front bumper, +length/2 is rear bumper)
 Generate distinct named parts: 'body' (recolorable: true), 'glass' (recolorable: false), 'wheels' (recolorable: false), and optional 'chassis' or 'trim'.
-Geometric accuracy rules:
-- Use multi-station 'loft' primitives (6-12 stations) for 'body' (with ground clearance yBottom >= 2.5 mm) and for 'glass' (windshield/canopy sitting ~0.3-0.5 mm proud of body roof).
-- For 'wheel_set': trackHalfWidth + max(frontWidth, rearWidth)/2 MUST be <= dimensionsMm.width/2 + 1.0 (e.g. for width 32mm: trackHalfWidth ~13.0, frontWidth 4.5, rearWidth 6.0, frontRadius 5.5, rearRadius 6.5) so wheels sit cleanly in the fenders.
-- Use 'extrude' (with mirrorX: true when symmetric), 'box', or 'cylinder' for spoilers, splitters, aero fins, headlights, intakes, and exhaust/turbines.
-Every number must be finite and dimensions must match the analyzed car."""
+ALSO populate 'livery' accurately from the photos (bodyColorHex, roofColorHex if two-tone, sideBadgeText e.g. '80 MATTEL', frontBadgeText e.g. 'VW', hasSunroof, headlightStyle, taillightStyle, stripeStyle, paintFinish, clearcoat, aoStrength).
+Strict geometric accuracy rules:
+- Use multi-station 'loft' primitives (7-12 stations) with multi-beltline width (halfWidthBottom, halfWidthBelt, yBelt, halfWidthTop, yTop, crown) for 'body' (subdivisions >= 36, radialSegments >= 16, ground clearance yBottom >= 2.5 mm). NEVER put crude horizontal slabs sticking out past the body loft!
+- For 'glass': place windshields/side-windows cleanly at the upper cabin stations sitting ~0.3-0.5 mm proud of the body, never floating inside or detached.
+- For 'wheel_set': trackHalfWidth + max(frontWidth, rearWidth)/2 MUST be <= dimensionsMm.width/2 + 0.5 so wheels tuck cleanly inside the fenders.
+- For 'chassis': keep width narrower than the inner wheel faces and add realistic wheelie bars/exhausts/splitters/spoilers in 'trim' using 'extrude' and 'cylinder'.
+Every number must be finite and match the photos closely."""
 
 
 def _mime_type_for_path(path: Path) -> str:
@@ -55,6 +58,31 @@ class GeminiClient:
             )
         return contents
 
+    def _generate_with_retry(
+        self,
+        contents: list[Any],
+        config: types.GenerateContentConfig,
+    ) -> str:
+        last_exc: Exception | None = None
+        for attempt in range(4):
+            try:
+                response = self._client.models.generate_content(
+                    model=self._model,
+                    contents=contents,
+                    config=config,
+                )
+                if response.text:
+                    return response.text
+                last_exc = RuntimeError("Empty response text from Gemini")
+            except Exception as exc:
+                last_exc = exc
+                msg = str(exc)
+                if ("503" in msg or "429" in msg or "UNAVAILABLE" in msg) and attempt < 3:
+                    time.sleep(2.0 * (attempt + 1))
+                    continue
+                raise
+        raise last_exc or RuntimeError("Gemini call failed after retries")
+
     def analyze_car(
         self,
         name: str | None,
@@ -62,14 +90,13 @@ class GeminiClient:
         photo_paths: list[Path],
     ) -> CarAnalysis:
         prompt = (
-            f"Analyze this diecast car.\n"
+            f"Analyze this diecast car from all attached photos.\n"
             f"Name hint: {name or 'Unknown (identify from images)'}\n"
             f"Model/Product number hint: {model_number or 'Unknown'}\n"
             f"Photos attached: {len(photo_paths)}"
         )
         try:
-            response = self._client.models.generate_content(
-                model=self._model,
+            text = self._generate_with_retry(
                 contents=self._build_contents(prompt, photo_paths),
                 config=types.GenerateContentConfig(
                     system_instruction=ANALYZE_SYSTEM_PROMPT,
@@ -77,9 +104,7 @@ class GeminiClient:
                     response_json_schema=CarAnalysis.model_json_schema(),
                 ),
             )
-            if not response.text:
-                raise GeminiError("analyze", "Gemini returned an empty analysis response.")
-            return CarAnalysis.model_validate_json(response.text)
+            return CarAnalysis.model_validate_json(text)
         except GeminiError:
             raise
         except Exception as exc:
@@ -91,12 +116,11 @@ class GeminiClient:
         photo_paths: list[Path],
     ) -> DiecastMeshSpec:
         prompt = (
-            "Generate a detailed multi-part DiecastMeshSpec JSON for this diecast car.\n"
+            "Generate a detailed multi-part DiecastMeshSpec JSON (including accurate 'livery' details) for this diecast car.\n"
             f"Analysis: {analysis.model_dump_json()}"
         )
         try:
-            response = self._client.models.generate_content(
-                model=self._model,
+            text = self._generate_with_retry(
                 contents=self._build_contents(prompt, photo_paths),
                 config=types.GenerateContentConfig(
                     system_instruction=SYNTHESIZE_SYSTEM_PROMPT,
@@ -104,9 +128,7 @@ class GeminiClient:
                     response_json_schema=DiecastMeshSpec.model_json_schema(),
                 ),
             )
-            if not response.text:
-                raise GeminiError("synthesize", "Gemini returned an empty mesh spec.")
-            return DiecastMeshSpec.model_validate_json(response.text)
+            return DiecastMeshSpec.model_validate_json(text)
         except GeminiError:
             raise
         except Exception as exc:

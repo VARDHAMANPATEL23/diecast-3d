@@ -7,7 +7,11 @@ import { useMemo, useState } from "react";
 import type { CarManifest } from "@/lib/library";
 import type { WikiSearchResult } from "@/lib/wiki";
 import { CloudGenerator } from "@/components/CloudGenerator";
-import { ColorPicker } from "@/components/ColorPicker";
+import {
+  ColorPicker,
+  DEFAULT_FINISH_SETTINGS,
+  type FinishSettings,
+} from "@/components/ColorPicker";
 import { ResultList } from "@/components/ResultList";
 import { SearchBox } from "@/components/SearchBox";
 
@@ -32,6 +36,7 @@ export function StudioHome({ initialModels }: StudioHomeProps) {
   const [searching, setSearching] = useState(false);
   const [searchedQuery, setSearchedQuery] = useState("");
   const [selectedColors, setSelectedColors] = useState<Record<string, string>>({});
+  const [finishSettings, setFinishSettings] = useState<FinishSettings>(DEFAULT_FINISH_SETTINGS);
 
   const featuredModel = models[0] ?? null;
 
@@ -170,10 +175,15 @@ export function StudioHome({ initialModels }: StudioHomeProps) {
                   <ColorPicker
                     parts={featuredModel.parts}
                     selectedColors={selectedColors}
+                    finishSettings={finishSettings}
                     onColorChange={(part, hex) =>
                       setSelectedColors((prev) => ({ ...prev, [part]: hex }))
                     }
-                    onReset={() => setSelectedColors({})}
+                    onFinishChange={setFinishSettings}
+                    onReset={() => {
+                      setSelectedColors({});
+                      setFinishSettings(DEFAULT_FINISH_SETTINGS);
+                    }}
                   />
                 ) : null}
               </div>
@@ -185,6 +195,7 @@ export function StudioHome({ initialModels }: StudioHomeProps) {
                 glbUrl={featuredModel ? `/api/models/${featuredModel.slug}/glb` : null}
                 parts={featuredModel?.parts ?? []}
                 selectedColors={selectedColors}
+                finishSettings={finishSettings}
                 carName={featuredModel?.name ?? "Diecast Studio"}
               />
             </div>

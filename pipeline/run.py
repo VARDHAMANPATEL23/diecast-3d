@@ -1,4 +1,4 @@
-"""Pipeline orchestrator with stage caching and --from resumption."""
+"""Pipeline orchestrator with stage caching, Wiki reference fetching, and --from resumption."""
 
 import json
 from pathlib import Path
@@ -11,6 +11,7 @@ from pipeline.stages.analyze import run_analyze
 from pipeline.stages.build_mesh import run_build_mesh
 from pipeline.stages.synthesize import run_synthesize
 from pipeline.stages.validate import ValidationReport, validate_inputs
+from pipeline.wiki_refs import fetch_wiki_reference_images
 
 
 def run_pipeline(
@@ -44,6 +45,19 @@ def run_pipeline(
 
     photo_paths = [Path(p) for p in report.prepared_photos]
     need_gemini = start_idx <= 2 or not (stage_root / "synthesize" / "mesh_spec.json").exists()
+
+    if need_gemini and (report.name or report.model_number):
+        refs_dir = stage_root / "refs"
+        existing_refs = sorted(refs_dir.glob("*.jpg")) if refs_dir.is_dir() else []
+        if not existing_refs and len(photo_paths) < 5:
+            existing_refs = fetch_wiki_reference_images(
+                name=report.name,
+                model_number=report.model_number,
+                out_dir=refs_dir,
+                max_images=max(1, 5 - len(photo_paths)),
+            )
+        photo_paths = [*photo_paths, *existing_refs]
+
     client: GeminiClient | None = None
     if need_gemini:
         try:
@@ -86,7 +100,7 @@ def run_pipeline(
     manifest = run_build_mesh(
         spec=spec,
         slug=slug,
-        source_photo_count=report.photo_count,
+        source_photo_count=len(photo_paths),
         work_dir=cfg.work_dir,
         library_dir=cfg.library_dir,
     )

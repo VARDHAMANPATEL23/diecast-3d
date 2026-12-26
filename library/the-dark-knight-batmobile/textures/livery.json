@@ -1,0 +1,15 @@
+{
+  "bodyColorHex": "#1c1c1c",
+  "roofColorHex": "#1c1c1c",
+  "accentColorHex": "#333333",
+  "sideBadgeText": "WAYNE TECH",
+  "frontBadgeText": "BAT",
+  "hasSunroof": false,
+  "sunroofColorHex": "#0a0a0a",
+  "headlightStyle": "bar",
+  "taillightStyle": "bar",
+  "stripeStyle": "none",
+  "paintFinish": "matte",
+  "clearcoat": 0.1,
+  "aoStrength": 0.8
+}
