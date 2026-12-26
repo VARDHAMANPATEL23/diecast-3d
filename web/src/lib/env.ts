@@ -11,8 +11,8 @@ function loadRootEnv(): void {
     path.resolve(process.cwd(), "..", ".env"),
   ];
   for (const candidate of candidates) {
-    if (!fs.existsSync(candidate)) continue;
-    const lines = fs.readFileSync(candidate, "utf-8").split(/\r?\n/);
+    if (!fs.existsSync(/*turbopackIgnore: true*/ candidate)) continue;
+    const lines = fs.readFileSync(/*turbopackIgnore: true*/ candidate, "utf-8").split(/\r?\n/);
     for (const raw of lines) {
       const line = raw.trim();
       if (!line || line.startsWith("#") || !line.includes("=")) continue;

@@ -27,3 +27,13 @@
 - [x] `imageValidation.ts`, `gemini.ts` (`@google/genai` OCR + 3D `DiecastMeshSpec` generation), `meshBuilder.ts` (pure TS glTF 2.0 binary `.glb` compiler), `library.ts` (atomic write, slug validation, schemaVersion 1 parser).
 - [x] Routes: `/api/search`, `/api/ocr`, `/api/generate`, `/api/models`, `/api/models/[slug]`, `/api/models/[slug]/glb`.
 - [x] Phase 3 Gate (`make test` — 14 pytest + 14 vitest, `make lint`) passed.
+
+## Phase 4: Website UI & Design Gate (`web/`)
+- [x] Direction `product-performs` (seed `1647250204`): `Green-black and bone` palette, `Clash Grotesk` typography, `SearchBox`, `ResultList`, `CarDetails`, Three.js `Viewer` (`OrbitControls`, `RoomEnvironment`, full GPU disposal), `ColorPicker`, `CloudGenerator`.
+- [x] 4 CC-licensed Hot Wheels / motorsport photos downloaded & credited via `assets.mjs`.
+- [x] `lint.mjs` (`0 FAIL, 0 WARN`), `inspect.mjs` at 1440 / 768 / 390px (`0 FAIL, 1 WARN`), `19` Vitest tests passed.
+
+## Phase 5: End-to-End & Finish
+- [x] Playwright E2E suite (`tests/e2e/app.spec.ts`): all 5 flows verified (`4 passed`).
+- [x] Updated `README.md` with setup, pipeline CLI, capture guide, and limits.
+- [x] Final verification (`make lint && make test && make test-slow && make test-e2e && tsc --noEmit && bun run build`).

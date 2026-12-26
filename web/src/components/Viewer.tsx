@@ -1,0 +1,319 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import type { ManifestPart } from "@/lib/library";
+
+export interface TestDisposeHooks {
+  onRendererDispose?: () => void;
+  onGeometryDispose?: () => void;
+  onMaterialDispose?: () => void;
+  onTextureDispose?: () => void;
+}
+
+interface ViewerProps {
+  glbUrl: string | null;
+  parts: ManifestPart[];
+  selectedColors: Record<string, string>;
+  carName: string;
+  compact?: boolean;
+  _testDisposeHooks?: TestDisposeHooks;
+}
+
+export function Viewer({
+  glbUrl,
+  parts,
+  selectedColors,
+  carName,
+  compact = false,
+  _testDisposeHooks,
+}: ViewerProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const defaultCamPosRef = useRef<THREE.Vector3>(new THREE.Vector3(0.08, 0.05, 0.1));
+  const defaultTargetRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 0.01, 0));
+  const modelRootRef = useRef<THREE.Object3D | null>(null);
+  const hooksRef = useRef<TestDisposeHooks | undefined>(_testDisposeHooks);
+  useEffect(() => {
+    hooksRef.current = _testDisposeHooks;
+  });
+
+  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">(
+    glbUrl ? "loading" : "idle",
+  );
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const applyColors = useCallback(
+    (root: THREE.Object3D | null, colors: Record<string, string>, partList: ManifestPart[]) => {
+      if (!root) return;
+      const recolorableNames = new Set(partList.filter((p) => p.recolorable).map((p) => p.name));
+
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const partName =
+          obj.name || obj.parent?.name || (recolorableNames.has("model") ? "model" : "");
+        const matchedName = recolorableNames.has(partName)
+          ? partName
+          : recolorableNames.has("model")
+            ? "model"
+            : null;
+        if (!matchedName) return;
+
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+          if (!mat.userData.originalColor) {
+            mat.userData.originalColor = mat.color.clone();
+          }
+          const hex = colors[matchedName];
+          if (hex) {
+            mat.color.set(hex);
+          } else {
+            mat.color.copy(mat.userData.originalColor as THREE.Color);
+          }
+          mat.needsUpdate = true;
+        }
+      });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    applyColors(modelRootRef.current, selectedColors, parts);
+  }, [applyColors, selectedColors, parts]);
+
+  const handleResetView = () => {
+    if (!cameraRef.current || !controlsRef.current) return;
+    cameraRef.current.position.copy(defaultCamPosRef.current);
+    controlsRef.current.target.copy(defaultTargetRef.current);
+    controlsRef.current.update();
+  };
+
+  useEffect(() => {
+    if (!glbUrl || !containerRef.current) {
+      return;
+    }
+
+    const host = containerRef.current;
+
+    let disposed = false;
+    let rafId = 0;
+    let renderer: THREE.WebGLRenderer | null = null;
+    let envTarget: THREE.WebGLRenderTarget | null = null;
+    let pmrem: THREE.PMREMGenerator | null = null;
+    let roomEnv: RoomEnvironment | null = null;
+    let controls: OrbitControls | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    const scene = new THREE.Scene();
+
+    try {
+      const width = Math.max(host.clientWidth, 320);
+      const height = Math.max(host.clientHeight, 260);
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(width, height);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      host.innerHTML = "";
+      host.appendChild(renderer.domElement);
+
+      const camera = new THREE.PerspectiveCamera(38, width / height, 0.001, 10);
+      cameraRef.current = camera;
+      scene.background = new THREE.Color(0x232d2a);
+
+      pmrem = new THREE.PMREMGenerator(renderer);
+      roomEnv = new RoomEnvironment();
+      envTarget = pmrem.fromScene(roomEnv, 0.04);
+      scene.environment = envTarget.texture;
+
+      const hemi = new THREE.HemisphereLight(0xf3f2ec, 0x2a3531, 1.2);
+      scene.add(hemi);
+
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+      keyLight.position.set(1.5, 2.4, 1.8);
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0x9fc7b8, 1.1);
+      rimLight.position.set(-1.6, 1.2, -1.6);
+      scene.add(rimLight);
+
+      const fillLight = new THREE.DirectionalLight(0xe3e2da, 0.75);
+      fillLight.position.set(-1.2, 0.8, 1.5);
+      scene.add(fillLight);
+
+      // Subtle matte studio turntable plinth beneath the car base (y=0)
+      const plinthGeo = new THREE.CylinderGeometry(0.065, 0.068, 0.002, 48);
+      const plinthMat = new THREE.MeshStandardMaterial({
+        color: 0x2c3834,
+        roughness: 0.88,
+        metalness: 0.12,
+      });
+      const plinth = new THREE.Mesh(plinthGeo, plinthMat);
+      plinth.name = "__studio_plinth";
+      plinth.position.set(0, -0.0012, 0);
+      scene.add(plinth);
+
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.minDistance = 0.03;
+      controls.maxDistance = 0.8;
+      controlsRef.current = controls;
+
+      const loader = new GLTFLoader();
+      loader.load(
+        glbUrl,
+        (gltf) => {
+          if (disposed) return;
+          modelRootRef.current = gltf.scene;
+          scene.add(gltf.scene);
+
+          const box = new THREE.Box3().setFromObject(gltf.scene);
+          const center = new THREE.Vector3();
+          const size = new THREE.Vector3();
+          box.getCenter(center);
+          box.getSize(size);
+
+          const maxDim = Math.max(size.x, size.y, size.z, 0.04);
+          const dist = maxDim * 1.75;
+          defaultTargetRef.current.copy(center);
+          defaultCamPosRef.current.set(
+            center.x + dist * 0.78,
+            center.y + dist * 0.45,
+            center.z + dist * 0.82,
+          );
+          camera.position.copy(defaultCamPosRef.current);
+          controls?.target.copy(defaultTargetRef.current);
+          controls?.update();
+
+          applyColors(gltf.scene, selectedColors, parts);
+          setStatus("ready");
+        },
+        undefined,
+        (err) => {
+          if (disposed) return;
+          setErrorMsg(err instanceof Error ? err.message : "Failed to load 3D model.");
+          setStatus("error");
+        },
+      );
+
+      resizeObserver = new ResizeObserver((entries) => {
+        if (!renderer || disposed) return;
+        const rect = entries[0]?.contentRect;
+        if (!rect || rect.width < 10 || rect.height < 10) return;
+        camera.aspect = rect.width / rect.height;
+        camera.updateProjectionMatrix();
+        renderer.setSize(rect.width, rect.height);
+      });
+      resizeObserver.observe(host);
+
+      const renderLoop = () => {
+        if (disposed || !renderer) return;
+        controls?.update();
+        renderer.render(scene, camera);
+        rafId = requestAnimationFrame(renderLoop);
+      };
+      renderLoop();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "WebGL unavailable in this environment.";
+      queueMicrotask(() => {
+        if (!disposed) {
+          setErrorMsg(msg);
+          setStatus("error");
+        }
+      });
+    }
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
+      controls?.dispose();
+
+      scene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry?.dispose();
+          hooksRef.current?.onGeometryDispose?.();
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (!mat) continue;
+            for (const val of Object.values(mat)) {
+              if (val && typeof val === "object" && "isTexture" in val) {
+                (val as THREE.Texture).dispose();
+                hooksRef.current?.onTextureDispose?.();
+              }
+            }
+            mat.dispose();
+            hooksRef.current?.onMaterialDispose?.();
+          }
+        }
+      });
+
+      envTarget?.dispose();
+      pmrem?.dispose();
+      roomEnv?.dispose();
+      renderer?.dispose();
+      hooksRef.current?.onRendererDispose?.();
+      modelRootRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [glbUrl]);
+
+  if (!glbUrl) {
+    return (
+      <div
+        data-ui
+        className={`ui-panel flex flex-col justify-between gap-4 p-6 ${
+          compact ? "min-h-[280px]" : "min-h-[420px]"
+        }`}
+      >
+        <div className="flex flex-col gap-2">
+          <p className="text-lg font-medium text-[var(--ink)]">
+            No 3D mesh built yet for {carName}
+          </p>
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            Use the Gemini 3D generator with your casting name, model code, or 3–6 sharp photos in even light to compile an interactive GLB model.
+          </p>
+        </div>
+        <p className="text-xs text-[var(--muted)]">
+          Photo guide: place the car on a plain matte surface, shoot front/side/rear/three-quarter angles, and avoid harsh specular glare.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-ui
+      data-model-ready={status === "ready" ? "true" : "false"}
+      className="ui-stage relative flex flex-col overflow-hidden"
+    >
+      <div
+        ref={containerRef}
+        className={`w-full ${compact ? "h-[300px]" : "h-[440px] sm:h-[520px]"}`}
+        aria-label={`Interactive 3D viewer for ${carName}`}
+      />
+
+      <div className="flex items-center justify-between gap-4 px-4 py-3">
+        <span className="text-[14px] text-[var(--muted)]">
+          {status === "loading"
+            ? "Loading GLB mesh..."
+            : status === "error"
+              ? errorMsg || "3D render error"
+              : "Drag to orbit · Scroll to zoom"}
+        </span>
+        <button
+          type="button"
+          onClick={handleResetView}
+          className="ui-btn-ghost px-3 py-1.5 text-[14px] font-medium"
+        >
+          Reset view
+        </button>
+      </div>
+    </div>
+  );
+}

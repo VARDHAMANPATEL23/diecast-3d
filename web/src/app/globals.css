@@ -1,26 +1,304 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #161c1a;
+  --surface: #1f2725;
+  --surface-2: #27322f;
+  --surface-3: #1b2220;
+  --ink: #e3e2da;
+  --muted: #a6aca5;
+  --accent: #9fc7b8;
+  --accent-ink: #161c1a;
+
+  --font-display: "Clash Grotesk", system-ui, -apple-system, sans-serif;
+  --font-text: "Clash Grotesk", system-ui, -apple-system, sans-serif;
+
+  --step-small: 0.875rem;
+  --step-body: 1rem;
+  --step-lead: clamp(1.25rem, 1.1rem + 0.5vw, 1.5rem);
+  --step-head: clamp(2rem, 1.4rem + 2.2vw, 3rem);
+  --step-display: clamp(2.35rem, 1.5rem + 2.9vw, 4rem);
+
+  --margin: clamp(1rem, 2.5vw, 2.5rem);
+  --gutter: clamp(1rem, 1.8vw, 1.75rem);
+  --section: clamp(4.5rem, 9vw, 8rem);
+  --radius: 0px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.76, 0, 0.24, 1);
+  --ease-soft: cubic-bezier(0.33, 1, 0.68, 1);
+  --t-press: 140ms;
+  --t-hover: 180ms;
+  --t-reveal: 800ms;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: var(--step-body);
+  line-height: 1.5;
+  overflow-x: hidden;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  text-wrap: balance;
+  hyphens: none;
+}
+
+.display-title {
+  font-size: var(--step-display);
+  line-height: 0.96;
+  letter-spacing: -0.03em;
+}
+
+.section-title {
+  font-size: var(--step-head);
+  line-height: 1.02;
+  letter-spacing: -0.025em;
+}
+
+.nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.wrap {
+  padding-inline: var(--margin);
+}
+
+.shaped-stage {
+  background-color: var(--surface);
+  clip-path: polygon(48px 0, 100% 0, 100% 100%, 0 100%, 0 48px);
+}
+
+@media (max-width: 767px) {
+  .shaped-stage {
+    clip-path: polygon(32px 0, 100% 0, 100% 100%, 0 100%, 0 32px);
+  }
+}
+
+.button-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0 1.4rem;
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: transform var(--t-press) var(--ease-out), opacity var(--t-hover) ease;
+}
+
+.button-primary:hover {
+  opacity: 0.92;
+}
+
+.button-primary:active {
+  transform: scale(0.97);
+}
+
+.link-plain {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 0.07em;
+}
+
+.nav-link {
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 0.22em;
+  text-decoration-thickness: 0.07em;
+  transition: text-decoration-color var(--t-hover) ease;
+}
+
+.nav-link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* Scoped product fragment UI conventions (inside [data-ui] only) */
+[data-ui].ui-panel {
+  background-color: #141917;
+  border: 1px solid #2d3834;
+}
+
+[data-ui].ui-dialog {
+  background-color: #141917;
+  color: var(--ink);
+  border: 1px solid #2d3834;
+}
+
+[data-ui].ui-stage {
+  background-color: #111614;
+  border: 1px solid #2a3430;
+}
+
+[data-ui] .ui-input {
+  background-color: #1b2220;
+  color: var(--ink);
+  border: 1px solid #35423e;
+}
+
+[data-ui] .ui-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+[data-ui] .ui-btn {
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  transition: transform var(--t-press) var(--ease-out), opacity var(--t-hover) ease;
+}
+
+[data-ui] .ui-btn:active {
+  transform: scale(0.97);
+}
+
+[data-ui] .ui-btn-ghost {
+  background-color: #212a27;
+  color: var(--ink);
+  border: 1px solid #35423e;
+  transition: transform var(--t-press) var(--ease-out), background-color var(--t-hover) ease;
+}
+
+[data-ui] .ui-btn-ghost:hover {
+  background-color: #2a3531;
+}
+
+[data-ui] .ui-swatch {
+  background-color: #1b2220;
+  color: var(--ink);
+  border: 1px solid #33403c;
+}
+
+[data-ui] .ui-swatch-active {
+  background-color: #25332f;
+  color: var(--ink);
+  border: 2px solid var(--accent);
+}
+
+.ui-row {
+  background-color: #141917;
+  transition: transform var(--t-hover) var(--ease-out), background-color var(--t-hover) ease;
+}
+
+.ui-row:hover {
+  background-color: #1a211e;
+  transform: translateY(-2px);
+}
+
+.strip-card {
+  transition: transform 150ms var(--ease-out);
+}
+
+.strip-field:hover .strip-card {
+  transform: translateY(-6px);
+}
+
+.photo-frame {
+  overflow: hidden;
+  background-color: var(--surface);
+}
+
+.photo-frame img {
+  transition: transform 700ms var(--ease-soft);
+}
+
+.photo-frame:hover img {
+  transform: scale(1.03);
+}
+
+/* Motion layer (accessible fallback when JS is off or prefers-reduced-motion) */
+.lines .line {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+
+.lines [data-line] {
+  display: block;
+}
+
+.shutter {
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .js [data-rise] {
+    opacity: 0;
+    transform: translateY(14px);
+    animation: rise-in 500ms var(--ease-out) forwards;
+    animation-delay: calc(var(--i, 0) * 65ms + 60ms);
+  }
+
+  .js .lines [data-line] {
+    transform: translateY(105%);
+    animation: line-up 550ms var(--ease-out) forwards;
+    animation-delay: calc(var(--i, 0) * 80ms + 60ms);
+  }
+
+  .js [data-reveal] {
+    opacity: 0;
+    transform: translateY(22px);
+    transition: opacity 700ms var(--ease-out), transform 850ms var(--ease-out);
+    transition-delay: calc(var(--i, 0) * 75ms);
+  }
+
+  .js [data-reveal].is-in {
+    opacity: 1;
+    transform: none;
+  }
+
+  .js .shutter[data-reveal] {
+    opacity: 1;
+    transform: none;
+    clip-path: inset(0 0 100% 0);
+    transition: clip-path 1100ms var(--ease-in-out);
+  }
+
+  .js .shutter[data-reveal] img {
+    transform: scale(1.12);
+    transition: transform 1400ms var(--ease-soft);
+  }
+
+  .js .shutter[data-reveal].is-in {
+    clip-path: inset(0);
+  }
+
+  .js .shutter[data-reveal].is-in img {
+    transform: none;
+  }
+}
+
+@keyframes rise-in {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes line-up {
+  to {
+    transform: none;
+  }
 }

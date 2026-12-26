@@ -53,15 +53,23 @@ export function clearWikiCache(): void {
   lastRequestAt = 0;
 }
 
+function isTestEnvironment(): boolean {
+  return process.env["NODE_ENV"] === "test" || process.env["DIECAST_E2E_TEST"] === "1";
+}
+
 function getWikiBaseUrl(): string {
-  if (process.env.NODE_ENV === "test" && process.env.WIKI_BASE_URL) {
-    return process.env.WIKI_BASE_URL;
+  const override = process.env["WIKI_BASE_URL"];
+  if (isTestEnvironment() && override) {
+    const parsed = new URL(override);
+    if (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") {
+      return override;
+    }
   }
   return DEFAULT_WIKI_BASE;
 }
 
 async function rateLimitWait(): Promise<void> {
-  if (process.env.NODE_ENV === "test" && !process.env.WIKI_ENFORCE_RATE_LIMIT) {
+  if (isTestEnvironment() && !process.env.WIKI_ENFORCE_RATE_LIMIT) {
     return;
   }
   const now = Date.now();

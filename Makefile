@@ -18,7 +18,7 @@ test-slow:
 	$(PYTEST) -m slow
 
 test-e2e:
-	cd web && bunx playwright test
+	cd web && NODE_PATH="$(CURDIR)/web/node_modules" bunx playwright test
 
 lint:
 	$(RUFF) check pipeline
