@@ -1,5 +1,7 @@
 .PHONY: setup test test-slow test-e2e lint dev build
 
+export PATH := $(HOME)/.bun/bin:$(PATH)
+
 PYTHON := .venv/bin/python
 PYTEST := .venv/bin/pytest
 RUFF := .venv/bin/ruff

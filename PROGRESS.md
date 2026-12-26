@@ -21,3 +21,9 @@
 - [x] Stages: `validate` -> `analyze` -> `synthesize` -> `build_mesh` + `--from` resumption & exit codes 0/2/3.
 - [x] Unit tests (`14 passed`) + integration tests (`2 passed`) + `ruff check pipeline` passed.
 - [x] Live Gemini API test run on `THE DARK KNIGHT BATMOBILE` (`JJL13-N7C5`): generated `library/the-dark-knight-batmobile/model.glb` (`81.75 x 37.78 x 20.53 mm`, 5 parts: `body`, `glass`, `wheels`, `chassis`, `trim`).
+
+## Phase 3: Lookup, Cloud Vision & Server 3D APIs (`web/`)
+- [x] `env.ts`, `wiki.ts` (24h cache, 1 req/s rate limit, 8s timeout, plain text sanitization, attribution).
+- [x] `imageValidation.ts`, `gemini.ts` (`@google/genai` OCR + 3D `DiecastMeshSpec` generation), `meshBuilder.ts` (pure TS glTF 2.0 binary `.glb` compiler), `library.ts` (atomic write, slug validation, schemaVersion 1 parser).
+- [x] Routes: `/api/search`, `/api/ocr`, `/api/generate`, `/api/models`, `/api/models/[slug]`, `/api/models/[slug]/glb`.
+- [x] Phase 3 Gate (`make test` — 14 pytest + 14 vitest, `make lint`) passed.
