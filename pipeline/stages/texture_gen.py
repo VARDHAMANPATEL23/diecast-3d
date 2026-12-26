@@ -90,14 +90,21 @@ def _draw_side_flank(
     if livery.stripeStyle == "side":
         bd.rectangle([x0, y0 + int(170 * s), x1, y0 + int(198 * s)], fill=accent_rgb)
 
-    # Door cut line + chrome handle
-    door_x = map_x(0.62)
-    seam_col = tuple(max(0, c - 45) for c in body_rgb)
-    bd.line([(door_x, y0 + int(56 * s)), (door_x, y0 + int(288 * s))], fill=seam_col, width=max(1, int(3 * s)))
-    ad.line([(door_x, y0 + int(56 * s)), (door_x, y0 + int(288 * s))], fill=(140, 140, 140), width=max(2, int(4 * s)))
-    hx0, hx1 = sorted((map_x(0.66), map_x(0.73)))
-    bd.rounded_rectangle([hx0, y0 + int(176 * s), hx1, y0 + int(186 * s)], radius=int(3 * s), fill=(224, 228, 232))
-    md.rounded_rectangle([hx0, y0 + int(176 * s), hx1, y0 + int(186 * s)], radius=int(3 * s), fill=(0, 32, 240))
+    # Door cut line + chrome handle (skip passenger door chrome handle on matte stealth vehicles)
+    if not (livery.paintFinish == "matte" and livery.sideWindowStyle == "slit"):
+        door_x = map_x(0.62)
+        seam_col = tuple(max(0, c - 45) for c in body_rgb)
+        bd.line([(door_x, y0 + int(56 * s)), (door_x, y0 + int(288 * s))], fill=seam_col, width=max(1, int(3 * s)))
+        ad.line([(door_x, y0 + int(56 * s)), (door_x, y0 + int(288 * s))], fill=(140, 140, 140), width=max(2, int(4 * s)))
+        hx0, hx1 = sorted((map_x(0.66), map_x(0.73)))
+        bd.rounded_rectangle([hx0, y0 + int(176 * s), hx1, y0 + int(186 * s)], radius=int(3 * s), fill=(224, 228, 232))
+        md.rounded_rectangle([hx0, y0 + int(176 * s), hx1, y0 + int(186 * s)], radius=int(3 * s), fill=(0, 32, 240))
+    else:
+        seam_col = tuple(max(0, c - 14) for c in body_rgb)
+        for fx in (0.35, 0.58, 0.78):
+            sx_line = map_x(fx)
+            bd.line([(sx_line, y0 + int(45 * s)), (sx_line, y0 + int(250 * s))], fill=seam_col, width=max(1, int(2 * s)))
+            ad.line([(sx_line, y0 + int(45 * s)), (sx_line, y0 + int(250 * s))], fill=(155, 155, 155), width=max(2, int(4 * s)))
 
     # Side roundel / anniversary badge with aspect compensation so circles stay round on long flanks
     if livery.sideBadgeText.strip():
@@ -247,15 +254,15 @@ def generate_car_pbr_textures(
     fx0, fy0 = 0, r1
     fh = r2 - r1
     if livery.roofColorHex:
-        bd.rectangle([fx0, fy0, half - 1, fy0 + int(50 * s)], fill=roof_rgb)
+        bd.rectangle([fx0, fy0, half - 1, fy0 + int(22 * s)], fill=roof_rgb)
     if livery.windshieldStyle == "split":
         for wx0, wx1 in ((fx0 + int(52 * s), fx0 + half // 2 - int(12 * s)), (fx0 + half // 2 + int(12 * s), fx0 + half - int(52 * s))):
-            wbox = [wx0, fy0 + int(56 * s), wx1, fy0 + int(142 * s)]
+            wbox = [wx0, fy0 + int(34 * s), wx1, fy0 + int(122 * s)]
             bd.rounded_rectangle(wbox, radius=int(8 * s), fill=window_rgb, outline=(36, 40, 44), width=max(2, int(5 * s)))
             md.rounded_rectangle(wbox, radius=int(8 * s), fill=(0, 18, 42))
             ad.rounded_rectangle(wbox, radius=int(8 * s), outline=(120, 120, 120), width=max(2, int(5 * s)))
     elif livery.windshieldStyle in ("panoramic", "canopy"):
-        wbox = [fx0 + int(58 * s), fy0 + int(56 * s), fx0 + half - int(58 * s), fy0 + int(142 * s)]
+        wbox = [fx0 + int(58 * s), fy0 + int(34 * s), fx0 + half - int(58 * s), fy0 + int(122 * s)]
         bd.rounded_rectangle(wbox, radius=int(10 * s), fill=window_rgb, outline=(36, 40, 44), width=max(2, int(5 * s)))
         md.rounded_rectangle(wbox, radius=int(10 * s), fill=(0, 18, 42))
         ad.rounded_rectangle(wbox, radius=int(10 * s), outline=(120, 120, 120), width=max(2, int(5 * s)))
@@ -290,25 +297,30 @@ def generate_car_pbr_textures(
     # ROW 2 LEFT: REAR FASCIA [0..half, r2..size]
     rx0, ry0 = 0, r2
     if livery.roofColorHex:
-        bd.rectangle([rx0, ry0, half - 1, ry0 + int(48 * s)], fill=roof_rgb)
-    ex_l, ex_r = rx0 + int(90 * s), rx0 + int(422 * s)
-    ex_t, ex_b = ry0 + int(112 * s), size - int(38 * s)
-    bd.rectangle([ex_l, ex_t, ex_r, ex_b], fill=(32, 34, 38))
-    md.rectangle([ex_l, ex_t, ex_r, ex_b], fill=(0, 145, 175))
-    ad.rectangle([ex_l, ex_t, ex_r, ex_b], fill=(85, 85, 85))
-    # Louvered engine cooling deck + flat-four pulley & valve covers
-    for gx in range(ex_l + int(24 * s), ex_r - int(18 * s), max(8, int(24 * s))):
-        bd.line([(gx, ex_t + int(14 * s)), (gx, ex_t + int(68 * s))], fill=(64, 68, 74), width=max(2, int(5 * s)))
-    for vx0, vx1 in ((ex_l + int(18 * s), ex_l + int(96 * s)), (ex_r - int(96 * s), ex_r - int(18 * s))):
-        bd.rounded_rectangle([vx0, ry0 + int(202 * s), vx1, ry0 + int(266 * s)], radius=int(6 * s), fill=(86, 92, 100), outline=(140, 146, 154), width=max(1, int(2 * s)))
-        md.rounded_rectangle([vx0, ry0 + int(202 * s), vx1, ry0 + int(266 * s)], radius=int(6 * s), fill=(0, 80, 210))
-    px, py = rx0 + half // 2, ry0 + int(236 * s)
-    bd.ellipse([px - int(32 * s), py - int(32 * s), px + int(32 * s), py + int(32 * s)], fill=(142, 148, 156), outline=(55, 58, 64), width=max(2, int(4 * s)))
-    bd.ellipse([px - int(14 * s), py - int(14 * s), px + int(14 * s), py + int(14 * s)], fill=(65, 70, 78))
-    md.ellipse([px - int(32 * s), py - int(32 * s), px + int(32 * s), py + int(32 * s)], fill=(0, 50, 230))
-    for tx in (rx0 + int(56 * s), rx0 + int(456 * s)):
-        bd.rectangle([tx - int(16 * s), ry0 + int(225 * s), tx + int(16 * s), ry0 + int(275 * s)], fill=(210, 28, 28), outline=accent_rgb, width=max(1, int(3 * s)))
-        md.rectangle([tx - int(16 * s), ry0 + int(225 * s), tx + int(16 * s), ry0 + int(275 * s)], fill=(0, 40, 40))
+        bd.rectangle([rx0, ry0, half - 1, ry0 + int(22 * s)], fill=roof_rgb)
+    if livery.taillightStyle == "bar" and not livery.frontBadgeText:
+        bd.rectangle([rx0 + int(110 * s), ry0 + int(140 * s), rx0 + half - int(110 * s), size - int(55 * s)], fill=(22, 24, 28))
+        for tx in (rx0 + int(76 * s), rx0 + int(436 * s)):
+            bd.rectangle([tx - int(32 * s), ry0 + int(200 * s), tx + int(32 * s), ry0 + int(220 * s)], fill=(190, 26, 32))
+    else:
+        ex_l, ex_r = rx0 + int(90 * s), rx0 + int(422 * s)
+        ex_t, ex_b = ry0 + int(112 * s), size - int(38 * s)
+        bd.rectangle([ex_l, ex_t, ex_r, ex_b], fill=(32, 34, 38))
+        md.rectangle([ex_l, ex_t, ex_r, ex_b], fill=(0, 145, 175))
+        ad.rectangle([ex_l, ex_t, ex_r, ex_b], fill=(85, 85, 85))
+        # Louvered engine cooling deck + flat-four pulley & valve covers
+        for gx in range(ex_l + int(24 * s), ex_r - int(18 * s), max(8, int(24 * s))):
+            bd.line([(gx, ex_t + int(14 * s)), (gx, ex_t + int(68 * s))], fill=(64, 68, 74), width=max(2, int(5 * s)))
+        for vx0, vx1 in ((ex_l + int(18 * s), ex_l + int(96 * s)), (ex_r - int(96 * s), ex_r - int(18 * s))):
+            bd.rounded_rectangle([vx0, ry0 + int(202 * s), vx1, ry0 + int(266 * s)], radius=int(6 * s), fill=(86, 92, 100), outline=(140, 146, 154), width=max(1, int(2 * s)))
+            md.rounded_rectangle([vx0, ry0 + int(202 * s), vx1, ry0 + int(266 * s)], radius=int(6 * s), fill=(0, 80, 210))
+        px, py = rx0 + half // 2, ry0 + int(236 * s)
+        bd.ellipse([px - int(32 * s), py - int(32 * s), px + int(32 * s), py + int(32 * s)], fill=(142, 148, 156), outline=(55, 58, 64), width=max(2, int(4 * s)))
+        bd.ellipse([px - int(14 * s), py - int(14 * s), px + int(14 * s), py + int(14 * s)], fill=(65, 70, 78))
+        md.ellipse([px - int(32 * s), py - int(32 * s), px + int(32 * s), py + int(32 * s)], fill=(0, 50, 230))
+        for tx in (rx0 + int(56 * s), rx0 + int(456 * s)):
+            bd.rectangle([tx - int(16 * s), ry0 + int(225 * s), tx + int(16 * s), ry0 + int(275 * s)], fill=(210, 28, 28), outline=accent_rgb, width=max(1, int(3 * s)))
+            md.rectangle([tx - int(16 * s), ry0 + int(225 * s), tx + int(16 * s), ry0 + int(275 * s)], fill=(0, 40, 40))
 
     # ROW 2 RIGHT: BOTTOM DIECAST BASEPLATE [half..size, r2..size]
     baseplate_col = bumper_rgb if bumper_rgb else (150, 156, 164)

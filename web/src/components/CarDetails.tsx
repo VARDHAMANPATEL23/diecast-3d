@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import type { CarManifest } from "@/lib/library";
 import type { WikiCarDetails } from "@/lib/wiki";
 
@@ -9,6 +12,7 @@ interface CarDetailsProps {
 }
 
 export function CarDetails({ manifest, wiki, wikiError, onRetryWiki }: CarDetailsProps) {
+  const [imgFailed, setImgFailed] = useState(false);
   const title = manifest?.name || wiki?.name || "Diecast Casting";
   const modelNo = manifest?.modelNumber || wiki?.modelNumber;
 
@@ -29,13 +33,14 @@ export function CarDetails({ manifest, wiki, wikiError, onRetryWiki }: CarDetail
         </div>
       </div>
 
-      {wiki?.thumbnailUrl ? (
+      {wiki?.thumbnailUrl && !imgFailed ? (
         <div className="w-full max-w-sm overflow-hidden bg-[var(--surface)]">
           {/* Wiki images are display-only */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={wiki.thumbnailUrl}
             alt={`${title} reference photograph`}
+            onError={() => setImgFailed(true)}
             className="h-48 w-full object-cover"
           />
         </div>

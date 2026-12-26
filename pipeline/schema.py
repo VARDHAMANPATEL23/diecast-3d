@@ -103,12 +103,15 @@ class LoftStation(BaseModel):
 
 
 class LoftPrimitive(BaseModel):
-    """Smoothly lofted car shell or canopy along longitudinal stations."""
+    """Smoothly lofted car shell, fender pod, or canopy along longitudinal stations."""
 
     kind: Literal["loft"]
     stations: list[LoftStation] = Field(min_length=2)
     subdivisions: int = Field(default=36, ge=4, le=96)
     radialSegments: int = Field(default=16, ge=4, le=32)
+    offsetX: float = 0.0
+    mirrorX: bool = False
+    creased: bool = False
 
 
 class WheelSetPrimitive(BaseModel):
@@ -118,12 +121,16 @@ class WheelSetPrimitive(BaseModel):
     frontZ: float
     rearZ: float
     trackHalfWidth: float = Field(gt=0.0)
+    frontTrackHalfWidth: float | None = Field(default=None, gt=0.0)
+    rearTrackHalfWidth: float | None = Field(default=None, gt=0.0)
     frontRadius: float = Field(gt=0.5)
     rearRadius: float = Field(gt=0.5)
     frontWidth: float = Field(gt=0.5)
     rearWidth: float = Field(gt=0.5)
     yCenter: float | None = None
     spokeCount: int = Field(default=5, ge=3, le=12)
+    rimColorHex: str = Field(default="#dfe4e9", pattern=r"^#[0-9a-fA-F]{6}$")
+    rimLipColorHex: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
 
 class ExtrudeProfilePrimitive(BaseModel):
@@ -148,10 +155,11 @@ class BoxPrimitive(BaseModel):
 
 
 class CylinderPrimitive(BaseModel):
-    """Oriented cylinder component (exhaust, turbine, intake, axle)."""
+    """Oriented cylinder or tapered frustum cone (exhaust, turbine, intake, axle)."""
 
     kind: Literal["cylinder"]
     radius: float = Field(gt=0.05)
+    radiusTop: float | None = Field(default=None, gt=0.05)
     height: float = Field(gt=0.05)
     axis: Literal["x", "y", "z"] = "y"
     offset: tuple[float, float, float] = (0.0, 0.0, 0.0)

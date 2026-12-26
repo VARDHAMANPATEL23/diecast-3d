@@ -24,18 +24,25 @@ export type PrimitiveSpec =
       stations: LoftStation[];
       subdivisions?: number;
       radialSegments?: number;
+      offsetX?: number;
+      mirrorX?: boolean;
+      creased?: boolean;
     }
   | {
       kind: "wheel_set";
       frontZ: number;
       rearZ: number;
       trackHalfWidth: number;
+      frontTrackHalfWidth?: number | null;
+      rearTrackHalfWidth?: number | null;
       frontRadius: number;
       rearRadius: number;
       frontWidth: number;
       rearWidth: number;
       yCenter?: number | null;
       spokeCount?: number;
+      rimColorHex?: string;
+      rimLipColorHex?: string | null;
     }
   | {
       kind: "extrude";
@@ -55,6 +62,7 @@ export type PrimitiveSpec =
   | {
       kind: "cylinder";
       radius: number;
+      radiusTop?: number | null;
       height: number;
       axis?: "x" | "y" | "z";
       offset?: [number, number, number];
@@ -216,22 +224,20 @@ function compileCylinder(
   offset: [number, number, number] = [0, 0, 0],
   rotationDeg: [number, number, number] = [0, 0, 0],
   mirrorX = false,
+  radiusTop: number | null = null,
 ): RawGeometry {
   const half = height / 2;
+  const rTop = radiusTop ?? radius;
   const positions: number[] = [];
   const indices: number[] = [];
 
   for (let i = 0; i < sections; i++) {
     const a = (2 * Math.PI * i) / sections;
-    const c = Math.cos(a) * radius;
-    const s = Math.sin(a) * radius;
-    positions.push(c, -half, s);
+    positions.push(Math.cos(a) * radius, -half, Math.sin(a) * radius);
   }
   for (let i = 0; i < sections; i++) {
     const a = (2 * Math.PI * i) / sections;
-    const c = Math.cos(a) * radius;
-    const s = Math.sin(a) * radius;
-    positions.push(c, half, s);
+    positions.push(Math.cos(a) * rTop, half, Math.sin(a) * rTop);
   }
   const botCenter = sections * 2;
   const topCenter = sections * 2 + 1;
@@ -312,6 +318,8 @@ function compileLoft(
   subdivisions = 36,
   radialSegments = 16,
   wheelSet: WheelSetSpec | null = null,
+  offsetX = 0,
+  mirrorX = false,
 ): RawGeometry {
   const ordered = [...stations].map(normStation).sort((a, b) => a.z - b.z);
   const effectiveSubdivs = Math.max(wheelSet ? 44 : 28, subdivisions);
@@ -352,7 +360,7 @@ function compileLoft(
     }
   }
 
-  const carved = samples.map((st) => applyWheelArch(st, wheelSet));
+  const carved = samples.map((st) => applyWheelArch(st, Math.abs(offsetX) < 1e-4 ? wheelSet : null));
   const nTop = Math.max(6, Math.floor(radialSegments / 2));
   const ringLen = 8 + (nTop + 1);
   const positions: number[] = [];
@@ -412,16 +420,26 @@ function compileLoft(
     indices.push(frontCenterIdx, jn, j);
     indices.push(rearCenterIdx, lastBase + j, lastBase + jn);
   }
-  return { positions, indices };
+  const loftGeom = { positions, indices };
+  return Math.abs(offsetX) > 1e-6 || mirrorX ? applyOffsetAndMirror(loftGeom, [offsetX, 0, 0], mirrorX) : loftGeom;
 }
 
-function compileWheelSet(prim: WheelSetSpec): { tires: RawGeometry; rims: RawGeometry } {
+function compileWheelSet(prim: WheelSetSpec): { tires: RawGeometry; rims: RawGeometry; lips: RawGeometry } {
   const tires: RawGeometry = { positions: [], indices: [] };
   const rims: RawGeometry = { positions: [], indices: [] };
+  const lips: RawGeometry = { positions: [], indices: [] };
   const spokes = prim.spokeCount ?? 5;
+  const fTrack = prim.frontTrackHalfWidth ?? prim.trackHalfWidth;
+  const rTrack = prim.rearTrackHalfWidth ?? prim.trackHalfWidth;
+  const hasLip = Boolean(prim.rimLipColorHex);
   const buildWheel = (radius: number, width: number, cx: number, cy: number, cz: number) => {
     appendGeometry(tires, compileCylinder(radius, width * 0.9, "x", 28, [cx, cy, cz]));
-    appendGeometry(rims, compileCylinder(radius * 0.68, width * 0.94, "x", 24, [cx, cy, cz]));
+    if (hasLip) {
+      appendGeometry(lips, compileCylinder(radius * 0.72, width * 0.97, "x", 24, [cx, cy, cz]));
+      appendGeometry(rims, compileCylinder(radius * 0.62, width * 0.95, "x", 24, [cx, cy, cz]));
+    } else {
+      appendGeometry(rims, compileCylinder(radius * 0.68, width * 0.94, "x", 24, [cx, cy, cz]));
+    }
     appendGeometry(rims, compileCylinder(radius * 0.25, width * 0.99, "x", 16, [cx, cy, cz]));
     for (let i = 0; i < spokes; i++) {
       const deg = (360 * i) / spokes;
@@ -434,10 +452,10 @@ function compileWheelSet(prim: WheelSetSpec): { tires: RawGeometry; rims: RawGeo
   for (const side of [-1, 1]) {
     const fy = prim.yCenter ?? prim.frontRadius;
     const ry = prim.yCenter ?? prim.rearRadius;
-    buildWheel(prim.frontRadius, prim.frontWidth, side * prim.trackHalfWidth, fy, prim.frontZ);
-    buildWheel(prim.rearRadius, prim.rearWidth, side * prim.trackHalfWidth, ry, prim.rearZ);
+    buildWheel(prim.frontRadius, prim.frontWidth, side * fTrack, fy, prim.frontZ);
+    buildWheel(prim.rearRadius, prim.rearWidth, side * rTrack, ry, prim.rearZ);
   }
-  return { tires, rims };
+  return { tires, rims, lips };
 }
 
 function compileExtrude(prim: Extract<PrimitiveSpec, { kind: "extrude" }>): RawGeometry {
@@ -543,15 +561,22 @@ export function buildGlbFromMeshSpec(
   for (const part of spec.parts) {
     const geom: RawGeometry = { positions: [], indices: [] };
     const rimGeom: RawGeometry = { positions: [], indices: [] };
+    const lipGeom: RawGeometry = { positions: [], indices: [] };
+    let wheelSpec: WheelSetSpec | null = null;
     const isBody = part.name.toLowerCase() === "body";
 
     for (const prim of part.primitives) {
       if (prim.kind === "loft") {
-        appendGeometry(geom, compileLoft(prim.stations, prim.subdivisions, prim.radialSegments, isBody ? wheelSet : null));
+        appendGeometry(
+          geom,
+          compileLoft(prim.stations, prim.subdivisions, prim.radialSegments, isBody ? wheelSet : null, prim.offsetX ?? 0, prim.mirrorX ?? false),
+        );
       } else if (prim.kind === "wheel_set") {
+        wheelSpec = prim;
         const compiledWheels = compileWheelSet(prim);
         appendGeometry(geom, compiledWheels.tires);
         appendGeometry(rimGeom, compiledWheels.rims);
+        appendGeometry(lipGeom, compiledWheels.lips);
       } else if (prim.kind === "extrude") {
         appendGeometry(geom, compileExtrude(prim));
       } else if (prim.kind === "box") {
@@ -559,7 +584,7 @@ export function buildGlbFromMeshSpec(
       } else if (prim.kind === "cylinder") {
         appendGeometry(
           geom,
-          compileCylinder(prim.radius, prim.height, prim.axis, prim.sections, prim.offset, prim.rotationDeg, prim.mirrorX),
+          compileCylinder(prim.radius, prim.height, prim.axis, prim.sections, prim.offset, prim.rotationDeg, prim.mirrorX, prim.radiusTop ?? null),
         );
       } else if (prim.kind === "raw_mesh") {
         const positions = prim.vertices.flat();
@@ -588,7 +613,11 @@ export function buildGlbFromMeshSpec(
 
     if (rimGeom.indices.length > 0) {
       pushPart(part.name, { baseColorHex: "#16181c", metallic: 0.05, roughness: 0.86, opacity: 1 }, geom);
-      pushPart(`${part.name}_rim`, { baseColorHex: "#dfe4e9", metallic: 0.94, roughness: 0.16, opacity: 1 }, rimGeom);
+      const rimHex = wheelSpec?.rimColorHex ?? "#dfe4e9";
+      pushPart(`${part.name}_rim`, { baseColorHex: rimHex, metallic: 0.88, roughness: 0.22, opacity: 1 }, rimGeom);
+      if (lipGeom.indices.length > 0 && wheelSpec?.rimLipColorHex) {
+        pushPart(`${part.name}_lip`, { baseColorHex: wheelSpec.rimLipColorHex, metallic: 0.65, roughness: 0.25, opacity: 1 }, lipGeom);
+      }
     } else {
       pushPart(part.name, part.material, geom);
     }

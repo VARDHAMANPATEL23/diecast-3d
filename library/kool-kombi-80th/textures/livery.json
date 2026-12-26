@@ -1,8 +1,8 @@
 {
-  "bodyColorHex": "#D0312D",
+  "bodyColorHex": "#D6242E",
   "roofColorHex": "#FFFFFF",
   "accentColorHex": "#FFFFFF",
-  "bumperColorHex": "#D4D8DD",
+  "bumperColorHex": "#C0C0C0",
   "windowTintHex": "#1A1A1A",
   "windshieldStyle": "split",
   "sideWindowStyle": "cab",
@@ -13,7 +13,7 @@
   "headlightStyle": "round",
   "taillightStyle": "vertical",
   "stripeStyle": "none",
-  "paintFinish": "metallic",
-  "clearcoat": 0.9,
-  "aoStrength": 0.6
+  "paintFinish": "gloss",
+  "clearcoat": 1.0,
+  "aoStrength": 0.5
 }

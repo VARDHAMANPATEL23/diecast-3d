@@ -49,12 +49,12 @@ def run_pipeline(
     if need_gemini and (report.name or report.model_number):
         refs_dir = stage_root / "refs"
         existing_refs = sorted(refs_dir.glob("*.jpg")) if refs_dir.is_dir() else []
-        if not existing_refs and len(photo_paths) < 5:
+        if not existing_refs:
             existing_refs = fetch_wiki_reference_images(
                 name=report.name,
                 model_number=report.model_number,
                 out_dir=refs_dir,
-                max_images=max(1, 5 - len(photo_paths)),
+                max_images=4,
             )
         photo_paths = [*photo_paths, *existing_refs]
 

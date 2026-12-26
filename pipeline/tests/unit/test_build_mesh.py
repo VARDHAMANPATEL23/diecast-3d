@@ -233,6 +233,91 @@ def test_build_mesh_carves_wheel_arches_and_tilts_exhausts(tmp_path: Path) -> No
     assert (scene.geometry["trim"].bounds[1][1] * 1000.0) > 7.5
 
 
+def test_build_mesh_mirrored_loft_pods_frustum_turbine_and_red_wheel_lip(tmp_path: Path) -> None:
+    spec = DiecastMeshSpec.model_validate(
+        {
+            "name": "Tumbler Edition",
+            "casting": "Batmobile Tumbler",
+            "modelNumber": "JJL13",
+            "dimensionsMm": {"length": 78.0, "width": 37.0, "height": 21.0},
+            "parts": [
+                {
+                    "name": "body",
+                    "recolorable": True,
+                    "material": {"baseColorHex": "#1a1c20"},
+                    "primitives": [
+                        {
+                            "kind": "loft",
+                            "creased": True,
+                            "stations": [
+                                {"z": -38.0, "halfWidthBottom": 4.0, "halfWidthTop": 3.0, "yBottom": 3.0, "yTop": 7.0},
+                                {"z": 28.0, "halfWidthBottom": 9.0, "halfWidthTop": 7.0, "yBottom": 3.5, "yTop": 16.0},
+                            ],
+                        },
+                        {
+                            "kind": "loft",
+                            "offsetX": 13.0,
+                            "mirrorX": True,
+                            "creased": True,
+                            "stations": [
+                                {"z": -36.0, "halfWidthBottom": 2.5, "halfWidthTop": 2.0, "yBottom": 4.0, "yTop": 8.0},
+                                {"z": -14.0, "halfWidthBottom": 3.5, "halfWidthTop": 3.0, "yBottom": 5.0, "yTop": 11.0},
+                            ],
+                        },
+                    ],
+                },
+                {
+                    "name": "wheels",
+                    "recolorable": False,
+                    "material": {"baseColorHex": "#141619"},
+                    "primitives": [
+                        {
+                            "kind": "wheel_set",
+                            "frontZ": -24.0,
+                            "rearZ": 22.0,
+                            "trackHalfWidth": 13.5,
+                            "frontTrackHalfWidth": 12.5,
+                            "rearTrackHalfWidth": 14.5,
+                            "frontRadius": 5.5,
+                            "rearRadius": 7.8,
+                            "frontWidth": 4.2,
+                            "rearWidth": 7.0,
+                            "rimColorHex": "#1c1e22",
+                            "rimLipColorHex": "#d6242e",
+                        }
+                    ],
+                },
+                {
+                    "name": "trim",
+                    "recolorable": False,
+                    "material": {"baseColorHex": "#4a4e54"},
+                    "primitives": [
+                        {
+                            "kind": "cylinder",
+                            "radius": 4.2,
+                            "radiusTop": 2.8,
+                            "height": 8.0,
+                            "axis": "z",
+                            "offset": [0.0, 9.0, 34.0],
+                        }
+                    ],
+                },
+            ],
+        }
+    )
+    run_build_mesh(
+        spec=spec,
+        slug="tumbler-test",
+        source_photo_count=4,
+        work_dir=tmp_path / "work",
+        library_dir=tmp_path / "library",
+    )
+    scene = trimesh.load(tmp_path / "library" / "tumbler-test" / "model.glb", force="scene")
+    assert "wheels_lip" in scene.geometry
+    assert (scene.geometry["body"].bounds[1][0] - scene.geometry["body"].bounds[0][0]) * 1000.0 > 30.0
+    assert (scene.geometry["trim"].bounds[1][2] - scene.geometry["trim"].bounds[0][2]) * 1000.0 >= 7.8
+
+
 def test_build_mesh_rejects_bad_slug_and_leaves_library_unchanged(tmp_path: Path) -> None:
     lib = tmp_path / "library"
     lib.mkdir()

@@ -9,7 +9,7 @@ SLUG_RE = re.compile(r"^[a-z0-9-]{1,64}$")
 DEFAULT_MODEL = "gemini-2.5-flash"
 FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.8-flash")
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
-MAX_PHOTO_DIM = 1600
+MAX_PHOTO_DIM = 1024
 STAGE_ORDER = ("validate", "analyze", "synthesize", "build_mesh")
 
 

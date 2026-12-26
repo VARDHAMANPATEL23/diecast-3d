@@ -180,7 +180,10 @@ function parseInfoboxFields(wikitext: string): Record<string, string> {
 }
 
 function extractSummary(wikitext: string): string {
-  const withoutTemplates = wikitext.replace(/\{\{[\s\S]*?\}\}/g, " ");
+  const withoutTemplates = wikitext
+    .replace(/\{\{[\s\S]*?\}\}/g, " ")
+    .replace(/\{\|[\s\S]*?\|\}/g, " ")
+    .replace(/==+\s*[^=]+\s*==+/g, " ");
   const plain = stripToPlainText(withoutTemplates);
   return plain.slice(0, 480);
 }
@@ -249,59 +252,95 @@ export async function getCar(rawTitle: string): Promise<WikiCarDetails> {
   return details;
 }
 
+async function fetchBingImageUrls(query: string): Promise<string[]> {
+  try {
+    const url = `https://www.bing.com/images/search?q=${encodeURIComponent(`${query} diecast car`)}&form=HDRSC2`;
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        Accept: "text/html",
+      },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return [];
+    const body = await res.text();
+    const out: string[] = [];
+    for (const match of body.matchAll(/murl&quot;:&quot;(https?:\/\/[^&]+?)&quot;/g)) {
+      const clean = match[1].replace(/&amp;/g, "&").trim();
+      const low = clean.toLowerCase();
+      if (/logo|favicon|sprite|avatar|\.svg|\.gif/.test(low)) continue;
+      if (!out.includes(clean)) out.push(clean);
+      if (out.length >= 10) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchWikiReferencePhotos(
   query: string,
-  maxImages = 3,
+  maxImages = 4,
 ): Promise<Array<{ bytes: Uint8Array; mimeType: "image/jpeg" | "image/png" }>> {
   const clean = query.trim();
   if (clean.length < 2 || isTestEnvironment()) return [];
   try {
-    const hits = await searchCars(clean);
-    if (hits.length === 0) return [];
-    const title = hits[0].title;
-    const pageData = (await wikiFetchJson({
-      action: "query",
-      titles: title,
-      prop: "pageimages|images",
-      pithumbsize: "900",
-      imlimit: "12",
-    })) as {
-      query?: {
-        pages?: Record<
-          string,
-          { thumbnail?: { source?: string }; images?: Array<{ title?: string }> }
-        >;
-      };
-    };
-
-    const page = Object.values(pageData.query?.pages ?? {})[0];
-    if (!page) return [];
-    const urls: string[] = [];
-    if (page.thumbnail?.source?.startsWith("http")) {
-      urls.push(page.thumbnail.source);
+    const urls = await fetchBingImageUrls(clean);
+    const stripped = clean
+      .replace(/\b(hot\s*wheels|premium|pop\s*culture|80th|anniversary|edition|diecast|1:64)\b/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    let hits = await searchCars(clean).catch(() => []);
+    if (hits.length === 0 && stripped.length >= 3) {
+      hits = await searchCars(stripped).catch(() => []);
     }
-    const fileTitles = (page.images ?? [])
-      .map((i) => i.title)
-      .filter(
-        (t): t is string =>
-          Boolean(t) &&
-          /\.(jpe?g|png)$/i.test(t!) &&
-          !/logo|icon/i.test(t!),
-      )
-      .slice(0, 6);
-
-    if (fileTitles.length > 0) {
-      const infoData = (await wikiFetchJson({
+    if (hits.length > 0) {
+      const title = hits[0].title;
+      const pageData = (await wikiFetchJson({
         action: "query",
-        titles: fileTitles.join("|"),
-        prop: "imageinfo",
-        iiprop: "url",
+        titles: title,
+        prop: "pageimages|images",
+        pithumbsize: "900",
+        imlimit: "12",
       })) as {
-        query?: { pages?: Record<string, { imageinfo?: Array<{ url?: string }> }> };
+        query?: {
+          pages?: Record<
+            string,
+            { thumbnail?: { source?: string }; images?: Array<{ title?: string }> }
+          >;
+        };
       };
-      for (const p of Object.values(infoData.query?.pages ?? {})) {
-        const u = p.imageinfo?.[0]?.url;
-        if (u && u.startsWith("http") && !urls.includes(u)) urls.push(u);
+
+      const page = Object.values(pageData.query?.pages ?? {})[0];
+      if (page) {
+        if (page.thumbnail?.source?.startsWith("http") && !urls.includes(page.thumbnail.source)) {
+          urls.push(page.thumbnail.source);
+        }
+        const fileTitles = (page.images ?? [])
+          .map((i) => i.title)
+          .filter(
+            (t): t is string =>
+              Boolean(t) &&
+              /\.(jpe?g|png)$/i.test(t!) &&
+              !/logo|icon/i.test(t!),
+          )
+          .slice(0, 6);
+
+        if (fileTitles.length > 0) {
+          const infoData = (await wikiFetchJson({
+            action: "query",
+            titles: fileTitles.join("|"),
+            prop: "imageinfo",
+            iiprop: "url",
+          })) as {
+            query?: { pages?: Record<string, { imageinfo?: Array<{ url?: string }> }> };
+          };
+          for (const p of Object.values(infoData.query?.pages ?? {})) {
+            const u = p.imageinfo?.[0]?.url;
+            if (u && u.startsWith("http") && !urls.includes(u)) urls.push(u);
+          }
+        }
       }
     }
 
@@ -309,11 +348,15 @@ export async function fetchWikiReferencePhotos(
     for (const url of urls) {
       if (out.length >= maxImages) break;
       const res = await fetch(url, {
-        headers: { "User-Agent": USER_AGENT },
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       }).catch(() => null);
       if (!res || !res.ok) continue;
       const buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.length < 4096) continue;
       if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
         out.push({ bytes: buf, mimeType: "image/jpeg" });
       } else if (

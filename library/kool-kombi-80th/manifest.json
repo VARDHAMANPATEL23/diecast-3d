@@ -3,11 +3,11 @@
   "slug": "kool-kombi-80th",
   "name": "Hot Wheels Kool Kombi 80th Anniversary",
   "casting": "Kool Kombi",
-  "modelNumber": "80th",
+  "modelNumber": "HXD63",
   "dimensionsMm": {
-    "length": 70.2,
-    "width": 28.43,
-    "height": 30.23
+    "length": 67.6,
+    "width": 28.45,
+    "height": 28.5
   },
   "parts": [
     {
@@ -27,6 +27,10 @@
       "recolorable": false
     },
     {
+      "name": "engine",
+      "recolorable": false
+    },
+    {
       "name": "trim",
       "recolorable": false
     }
@@ -38,7 +42,7 @@
     "occlusion": "textures/occlusion.png",
     "livery": "textures/livery.json"
   },
-  "sourcePhotoCount": 5,
-  "createdAt": "2026-12-26T07:44:44.083916+00:00",
+  "sourcePhotoCount": 9,
+  "createdAt": "2026-12-26T08:45:17.741998+00:00",
   "generator": "gemini-api"
 }

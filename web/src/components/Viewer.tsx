@@ -97,6 +97,7 @@ export function Viewer({
           phys.userData.originalColor = std.color.clone();
           phys.userData.originalRoughness = std.roughness;
           phys.userData.originalMetalness = std.metalness;
+          phys.userData.originalMap = std.map ?? null;
           std.dispose();
           obj.material = phys;
         }
@@ -108,6 +109,7 @@ export function Viewer({
             mat.userData.originalColor = mat.color.clone();
             mat.userData.originalRoughness = mat.roughness;
             mat.userData.originalMetalness = mat.metalness;
+            mat.userData.originalMap = mat.map ?? null;
           }
 
           mat.envMapIntensity = finish.envIntensity;
@@ -115,10 +117,34 @@ export function Viewer({
 
           if (matchedName) {
             const hex = colors[matchedName];
+            const origMap = (mat.userData.originalMap as THREE.Texture | null) ?? null;
             if (hex) {
               mat.color.set(hex);
+              // Allow dark basecoats (e.g. matte black castings) to actually show vibrant swatch repaints
+              if (origMap && mat.userData.isDarkMap === undefined) {
+                let dark = false;
+                try {
+                  const img = origMap.image as HTMLImageElement | HTMLCanvasElement | undefined;
+                  if (img && typeof document !== "undefined") {
+                    const c = document.createElement("canvas");
+                    c.width = 4;
+                    c.height = 4;
+                    const g = c.getContext("2d");
+                    if (g) {
+                      g.drawImage(img as CanvasImageSource, 0, 0, 4, 4);
+                      const px = g.getImageData(2, 2, 1, 1).data;
+                      dark = (px[0] + px[1] + px[2]) / 3 < 70;
+                    }
+                  }
+                } catch {
+                  dark = false;
+                }
+                mat.userData.isDarkMap = dark;
+              }
+              mat.map = mat.userData.isDarkMap ? null : origMap;
             } else {
               mat.color.copy(mat.userData.originalColor as THREE.Color);
+              mat.map = origMap;
             }
             if (finish.roughness !== null) {
               mat.roughness = finish.roughness;

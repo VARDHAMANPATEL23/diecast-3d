@@ -43,8 +43,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const queryText = [name, modelNumber].filter(Boolean).join(" ").trim();
-    if (photos.length < 5 && queryText.length >= 2) {
-      const refs = await fetchWikiReferencePhotos(queryText, Math.max(1, 5 - photos.length));
+    if (queryText.length >= 2) {
+      const refs = await fetchWikiReferencePhotos(queryText, 3);
       photos.push(...refs);
     }
 
