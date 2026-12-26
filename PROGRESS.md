@@ -1,17 +1,17 @@
 # Diecast-to-3D Progress
 
-## Phase 1: Setup
-- [x] System check: Node v26.12.1 (>=20), Python 3.14.4 (& 3.12), Git 2.56.1, CMake 4.2.3, 8 cores, 14 GiB RAM, 146 GiB free disk (>=30 GB).
-- [x] Skills installed (`-g -a antigravity`): `frontend-design`, `webapp-testing` (`anthropics/skills`), `vercel-react-best-practices` (`vercel-labs/agent-skills`).
-- [x] Scaffolded Next.js `web/` with `bun` (`--ts --app --eslint --src-dir --use-bun`), installed `three`, `@types/three`, `vitest`, `@vitejs/plugin-react`, `jsdom`, `@testing-library/react`, `@playwright/test`, and Playwright Chromium.
-- [x] Created `.venv` (Python 3.14.4) with `numpy`, `opencv-contrib-python`, `trimesh`, `pymeshlab`, `pydantic`, `pytest`, `ruff` and froze `pipeline/requirements.txt`.
-- [x] Created `Makefile`, `pytest.ini`, `skills/photogrammetry/SKILL.md`, `pipeline/` package skeleton, and placeholder tests (`make test` and `make lint` pass).
-- [ ] `apt` system packages (`colmap`, `tesseract-ocr`, build deps) — awaiting user approval for `sudo`
-- [ ] OpenMVS CPU build in `~/tools/openMVS` — awaiting user approval for `~/tools` + build deps
-- [ ] Phase 1 Gate (`colmap -h`, `DensifyPointCloud -h`, `make test`)
+## Target Test Car (from user)
+- Name: `THE DARK KNIGHT BATMOBILE`
+- Product no: `JJL13-N7C5`
 
-## Tool / Command Differences Recorded
-- Using `bun` / `bunx` instead of `npm` / `npx` for `web/` per user instruction.
-- `npx skills` requires `-y` (`npx -y skills ...`) for non-interactive runs if not already cached.
-- `create-next-app@latest` used `--use-bun --yes --disable-git`.
-- Used `web/vitest.config.mts` (instead of `.ts`) to avoid Vite CJS/ESM loader warning.
+## Architecture Pivot
+- Switched from local COLMAP/OpenMVS/Tesseract to an **all-cloud Gemini API pipeline** (`google-genai` in Python, `@google/genai` in Next.js) per user instruction.
+- Removed `~/tools`, `~/.cache/vcpkg`, and `skills/photogrammetry`.
+- Updated `BUILD.md`, `Makefile`, `pipeline/requirements.txt`, and `web/package.json`.
+
+## Phase 1: Setup
+- [x] System check: Node v26.12.1, Bun 1.4.3, Python 3.14.4.
+- [x] Skills installed (`-g -a antigravity`): `frontend-design`, `webapp-testing`, `vercel-react-best-practices` (+ `design-taste-frontend`, `stitch-design-taste`, `high-end-visual-design`, `gpt-taste`, `find-skills`).
+- [x] Next.js `web/` with `bun`, `three`, `@types/three`, `@google/genai`, `vitest`, `@testing-library/react`, `@playwright/test`.
+- [x] Python `.venv` with `google-genai`, `numpy`, `trimesh`, `pydantic`, `pillow`, `pytest`, `ruff`.
+- [x] Phase 1 Gate (`make test && make lint`) passed.

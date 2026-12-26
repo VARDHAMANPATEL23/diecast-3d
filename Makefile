@@ -5,7 +5,6 @@ PYTEST := .venv/bin/pytest
 RUFF := .venv/bin/ruff
 
 setup:
-	@echo "See README.md and BUILD.md for Phase 1 system tool setup (colmap, tesseract-ocr, OpenMVS)."
 	cd web && bun install
 	.venv/bin/pip install -r pipeline/requirements.txt
 

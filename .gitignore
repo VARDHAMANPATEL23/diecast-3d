@@ -21,3 +21,8 @@ data/
 # Design / tooling temp
 .taste-skill/
 .DS_Store
+
+# Environment secrets
+.env
+.env.*
+!.env.example
