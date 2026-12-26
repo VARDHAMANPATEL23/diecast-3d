@@ -6,7 +6,7 @@ import pytest
 from pipeline.errors import StageError
 from pipeline.schema import CarAnalysis, DiecastMeshSpec, DimensionsMm
 from pipeline.stages.analyze import run_analyze
-from pipeline.stages.synthesize import run_synthesize
+from pipeline.stages.synthesize import inspect_mesh_spec_quality, run_synthesize
 
 
 def _sample_analysis() -> CarAnalysis:
@@ -123,3 +123,41 @@ def test_synthesize_raises_stage_error_on_empty_parts(tmp_path: Path) -> None:
             photo_paths=[],
             work_dir=tmp_path / "work",
         )
+
+
+def test_inspect_mesh_spec_quality_flags_boxy_loft_and_missing_trim() -> None:
+    boxy = DiecastMeshSpec.model_validate(
+        {
+            "name": "Boxy Van",
+            "casting": "Van",
+            "modelNumber": "B01",
+            "dimensionsMm": {"length": 60.0, "width": 28.0, "height": 26.0},
+            "parts": [
+                {
+                    "name": "body",
+                    "recolorable": True,
+                    "material": {"baseColorHex": "#d0312d"},
+                    "primitives": [
+                        {
+                            "kind": "loft",
+                            "stations": [
+                                {"z": -28.0, "halfWidthBottom": 13.0, "halfWidthTop": 13.0, "yBottom": 3.0, "yTop": 25.0},
+                                {"z": 28.0, "halfWidthBottom": 13.0, "halfWidthTop": 13.0, "yBottom": 3.0, "yTop": 25.0},
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "name": "glass",
+                    "recolorable": False,
+                    "material": {"baseColorHex": "#202428"},
+                    "primitives": [{"kind": "box", "size": [18.0, 6.0, 8.0], "offset": [0.0, 18.0, 0.0]}],
+                },
+            ],
+        }
+    )
+    issues = inspect_mesh_spec_quality(boxy)
+    assert any("stations" in msg for msg in issues)
+    assert any("boxy" in msg for msg in issues)
+    assert any("buried" in msg for msg in issues)
+    assert any("hardware detail" in msg for msg in issues)

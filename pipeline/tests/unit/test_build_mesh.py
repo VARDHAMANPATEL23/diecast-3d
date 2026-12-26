@@ -152,8 +152,85 @@ def test_build_mesh_batmobile_multi_part_face_count(tmp_path: Path) -> None:
     assert [p.recolorable for p in manifest.parts] == [True, False, False]
 
     scene = trimesh.load(tmp_path / "library" / "the-dark-knight-batmobile" / "model.glb", force="scene")
+    assert "wheels_rim" in scene.geometry
     total_faces = sum(len(g.faces) for g in scene.geometry.values())
     assert 500 <= total_faces <= 150_000
+
+
+def test_build_mesh_carves_wheel_arches_and_tilts_exhausts(tmp_path: Path) -> None:
+    spec = DiecastMeshSpec.model_validate(
+        {
+            "name": "Custom Van",
+            "casting": "Van",
+            "modelNumber": "V01",
+            "dimensionsMm": {"length": 60.0, "width": 28.0, "height": 26.0},
+            "parts": [
+                {
+                    "name": "body",
+                    "recolorable": True,
+                    "material": {"baseColorHex": "#d0312d", "metallic": 0.4, "roughness": 0.25},
+                    "primitives": [
+                        {
+                            "kind": "loft",
+                            "subdivisions": 48,
+                            "stations": [
+                                {"z": -28.0, "halfWidthBottom": 11.5, "halfWidthBelt": 13.0, "halfWidthTop": 10.5, "yBottom": 2.5, "yBelt": 14.0, "yTop": 24.5, "crown": 1.2},
+                                {"z": 0.0, "halfWidthBottom": 12.2, "halfWidthBelt": 13.4, "halfWidthTop": 11.0, "yBottom": 2.5, "yBelt": 14.5, "yTop": 25.0, "crown": 1.3},
+                                {"z": 28.0, "halfWidthBottom": 11.8, "halfWidthBelt": 13.0, "halfWidthTop": 10.8, "yBottom": 3.0, "yBelt": 14.5, "yTop": 24.8, "crown": 1.0},
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "name": "wheels",
+                    "recolorable": False,
+                    "material": {"baseColorHex": "#141619", "metallic": 0.1, "roughness": 0.85},
+                    "primitives": [
+                        {
+                            "kind": "wheel_set",
+                            "frontZ": -16.0,
+                            "rearZ": 14.0,
+                            "trackHalfWidth": 10.5,
+                            "frontRadius": 5.0,
+                            "rearRadius": 5.8,
+                            "frontWidth": 4.2,
+                            "rearWidth": 5.2,
+                        }
+                    ],
+                },
+                {
+                    "name": "trim",
+                    "recolorable": False,
+                    "material": {"baseColorHex": "#cfd4da", "metallic": 0.9, "roughness": 0.2},
+                    "primitives": [
+                        {
+                            "kind": "cylinder",
+                            "radius": 1.1,
+                            "height": 7.5,
+                            "axis": "z",
+                            "offset": [4.5, 6.2, 28.0],
+                            "rotationDeg": [-28.0, 0.0, 0.0],
+                            "mirrorX": True,
+                        }
+                    ],
+                },
+            ],
+        }
+    )
+    run_build_mesh(
+        spec=spec,
+        slug="custom-van",
+        source_photo_count=1,
+        work_dir=tmp_path / "work",
+        library_dir=tmp_path / "library",
+    )
+    scene = trimesh.load(tmp_path / "library" / "custom-van" / "model.glb", force="scene")
+    body_verts = scene.geometry["body"].vertices * 1000.0
+    # At z near rear axle (+14mm), lower body vertices are lifted above sill height (2.5mm) into wheel arch
+    rear_arch_pts = body_verts[np.abs(body_verts[:, 2] - 14.0) < 1.5]
+    assert rear_arch_pts[:, 1].min() > 5.0
+    # Tilted exhaust cylinder rises above center y=6.2mm at tip
+    assert (scene.geometry["trim"].bounds[1][1] * 1000.0) > 7.5
 
 
 def test_build_mesh_rejects_bad_slug_and_leaves_library_unchanged(tmp_path: Path) -> None:

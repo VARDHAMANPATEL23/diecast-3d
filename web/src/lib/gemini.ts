@@ -17,17 +17,18 @@ export interface UploadedPhotoInput {
 const OCR_SYSTEM_PROMPT = `You read Hot Wheels / diecast car packaging cards and loose diecast cars.
 Extract visible text lines, the casting/car name, and any product/model number (such as JJL13-N7C5, FYB42, HKG51).`;
 
-const MESH_SYSTEM_PROMPT = `You are an expert 3D CAD / glTF mesh engineer building a detailed multi-part 3D diecast car in millimetres.
+const MESH_SYSTEM_PROMPT = `You are an expert 3D CAD / glTF mesh engineer building a faithful, recognizable multi-part 3D diecast car in millimetres.
 Coordinate convention:
 - +Y is UP (car rests on wheels at y >= 0)
 - X is left/right width (centered around 0)
 - Z is front-to-back length (-length/2 is front bumper, +length/2 is rear bumper)
-Generate distinct named parts: 'body' (recolorable: true), 'glass' (recolorable: false), 'wheels' (recolorable: false), and optional 'chassis' or 'trim'.
+Generate distinct named parts: 'body' (recolorable: true), 'glass' (recolorable: false), 'wheels' (recolorable: false), 'chassis' (recolorable: false), and 'trim' (recolorable: false).
 Geometric accuracy rules:
-- Use multi-station 'loft' primitives (6-10 stations) for 'body' (with ground clearance yBottom >= 2.5 mm) and for 'glass' (windshield/canopy sitting ~0.3-0.5 mm proud of body roof).
-- For 'wheel_set': trackHalfWidth + max(frontWidth, rearWidth)/2 MUST be <= dimensionsMm.width/2 + 1.0 so wheels sit cleanly in the fenders.
-- Use 'extrude' (with mirrorX: true when symmetric), 'box', or 'cylinder' for spoilers, splitters, aero fins, headlights, intakes, and exhaust/turbines.
-Every number must be finite and match typical 1:64 scale dimensions (length 65-85mm, width 26-38mm, height 17-28mm).`;
+- Use 10-14 'loft' stations on 'body' capturing real side & front contours (nose curve, raked windshield taper, beltline bulge halfWidthBelt > halfWidthTop, roof crown, and rear taper). Put body-colored spoilers/flares ('extrude' axis='x') on 'body'.
+- Place 'glass' windshield/canopy slightly proud (+0.35 mm outside body loft) so it never hides inside opaque body geometry.
+- For 'wheel_set': trackHalfWidth + max(frontWidth, rearWidth)/2 <= dimensionsMm.width/2 + 0.5 and keep body rocker yBottom near 2.5-4.0 mm.
+- Sculpt exterior 'trim' hardware with >= 2 primitives (bumpers, spoilers/wings, exhausts with rotationDeg, wheelie bars, headlights, turbine/engine).
+Every number must be finite and match 1:64 scale dimensions.`;
 
 const MESH_SPEC_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
@@ -74,8 +75,10 @@ const MESH_SPEC_RESPONSE_SCHEMA = {
                     properties: {
                       z: { type: Type.NUMBER },
                       halfWidthBottom: { type: Type.NUMBER },
+                      halfWidthBelt: { type: Type.NUMBER },
                       halfWidthTop: { type: Type.NUMBER },
                       yBottom: { type: Type.NUMBER },
+                      yBelt: { type: Type.NUMBER },
                       yTop: { type: Type.NUMBER },
                       crown: { type: Type.NUMBER },
                     },
@@ -115,12 +118,39 @@ const MESH_SPEC_RESPONSE_SCHEMA = {
   required: ["name", "casting", "modelNumber", "dimensionsMm", "parts"],
 };
 
+const FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.8-flash"];
+
 function createClient(): GoogleGenAI {
   const apiKey = getGeminiApiKey();
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY (or GEMINI_API) is not configured on the server.");
   }
-  return new GoogleGenAI({ apiKey });
+  return new GoogleGenAI({ apiKey, httpOptions: { timeout: 45_000 } });
+}
+
+async function generateWithFallback(
+  ai: GoogleGenAI,
+  contents: Array<string | Part>,
+  config: Record<string, unknown>,
+): Promise<string> {
+  const preferred = getGeminiModel();
+  const candidates = [preferred, ...FALLBACK_MODELS.filter((m) => m !== preferred)];
+  let lastErr: unknown;
+  for (const model of candidates) {
+    try {
+      const response = await ai.models.generateContent({ model, contents, config });
+      if (response.text) return response.text;
+      lastErr = new Error(`Gemini returned an empty response (${model}).`);
+    } catch (err) {
+      lastErr = err;
+      const msg = String(err);
+      if (/503|504|429|404|UNAVAILABLE|DEADLINE_EXCEEDED/i.test(msg)) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("Gemini call failed across candidate models.");
 }
 
 function toInlinePart(photo: UploadedPhotoInput): Part {
@@ -145,13 +175,13 @@ export async function extractCarFromPhoto(
   }
 
   const ai = createClient();
-  const response = await ai.models.generateContent({
-    model: getGeminiModel(),
-    contents: [
+  const text = await generateWithFallback(
+    ai,
+    [
       toInlinePart({ bytes, mimeType }),
       "Read the diecast packaging or car photo and return candidate text lines, detectedName, and detectedModelNumber.",
     ],
-    config: {
+    {
       systemInstruction: OCR_SYSTEM_PROMPT,
       responseMimeType: "application/json",
       responseJsonSchema: {
@@ -164,12 +194,8 @@ export async function extractCarFromPhoto(
         required: ["candidateLines"],
       },
     },
-  });
-
-  if (!response.text) {
-    throw new Error("Gemini returned an empty OCR response.");
-  }
-  const parsed = JSON.parse(response.text) as OcrExtractionResult;
+  );
+  const parsed = JSON.parse(text) as OcrExtractionResult;
   return {
     candidateLines: Array.isArray(parsed.candidateLines) ? parsed.candidateLines : [],
     detectedName: parsed.detectedName ?? null,
@@ -253,18 +279,10 @@ Model/Product Number: ${input.modelNumber || "Unknown"}
 Photos attached: ${photos.length}`,
   ];
 
-  const response = await ai.models.generateContent({
-    model: getGeminiModel(),
-    contents,
-    config: {
-      systemInstruction: MESH_SYSTEM_PROMPT,
-      responseMimeType: "application/json",
-      responseJsonSchema: MESH_SPEC_RESPONSE_SCHEMA,
-    },
+  const text = await generateWithFallback(ai, contents, {
+    systemInstruction: MESH_SYSTEM_PROMPT,
+    responseMimeType: "application/json",
+    responseJsonSchema: MESH_SPEC_RESPONSE_SCHEMA,
   });
-
-  if (!response.text) {
-    throw new Error("Gemini returned an empty 3D mesh specification.");
-  }
-  return JSON.parse(response.text) as DiecastMeshSpec;
+  return JSON.parse(text) as DiecastMeshSpec;
 }

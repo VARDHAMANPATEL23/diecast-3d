@@ -115,9 +115,14 @@ def test_build_mesh_embeds_pbr_textures_and_clamps_chassis(tmp_path: Path) -> No
     assert body_geom.visual.material.baseColorTexture is not None
     assert body_geom.visual.material.metallicRoughnessTexture is not None
     assert body_geom.visual.material.occlusionTexture is not None
+    assert "wheels_rim" in scene.geometry
 
     # Verify wheels and chassis bounds stay clean (wheels outer width ~25.2 mm, chassis clamped narrower)
     wheels_width_mm = (scene.geometry["wheels"].bounds[1][0] - scene.geometry["wheels"].bounds[0][0]) * 1000.0
     chassis_width_mm = (scene.geometry["chassis"].bounds[1][0] - scene.geometry["chassis"].bounds[0][0]) * 1000.0
     assert wheels_width_mm <= 26.0
     assert chassis_width_mm < wheels_width_mm
+
+    # Verify UVs span into the bottom baseplate quadrant (u >= 0.52, v <= 0.32) as well as top/side zones
+    uvs = body_geom.visual.uv
+    assert uvs[:, 1].min() < 0.35 and uvs[:, 1].max() > 0.68

@@ -120,15 +120,22 @@ def _sample_stations(stations: list[LoftStation], count: int) -> list[LoftStatio
 
 
 def _station_ring(station: LoftStation, radial_segments: int) -> np.ndarray:
-    """Create a sculpted closed multi-beltline ring in (X, Y, Z)."""
-    n_top = max(5, radial_segments // 2)
-    belt_y = station.yBelt if station.yBelt is not None else (station.yBottom + station.yTop) * 0.52
+    """Create a sculpted closed multi-beltline ring in (X, Y, Z) with rounded rocker and shoulders."""
+    n_top = max(6, radial_segments // 2)
+    belt_y = station.yBelt if station.yBelt is not None else (station.yBottom + station.yTop) * 0.50
     belt_w = station.halfWidthBelt if station.halfWidthBelt is not None else max(station.halfWidthBottom, station.halfWidthTop)
+
+    rocker_y = station.yBottom + (belt_y - station.yBottom) * 0.48
+    rocker_w = station.halfWidthBottom + (belt_w - station.halfWidthBottom) * 0.72
+    shoulder_y = belt_y + (station.yTop - belt_y) * 0.62
+    shoulder_w = belt_w + (station.halfWidthTop - belt_w) * 0.48
 
     pts: list[list[float]] = [
         [-station.halfWidthBottom, station.yBottom, station.z],
         [station.halfWidthBottom, station.yBottom, station.z],
+        [rocker_w, rocker_y, station.z],
         [belt_w, belt_y, station.z],
+        [shoulder_w, shoulder_y, station.z],
     ]
     for i in range(n_top + 1):
         u = i / n_top  # 0 = right roof shoulder, 1 = left roof shoulder
@@ -136,14 +143,51 @@ def _station_ring(station: LoftStation, radial_segments: int) -> np.ndarray:
         arch = math.sin(math.pi * u) * station.crown
         y = station.yTop + arch
         pts.append([x, y, station.z])
+    pts.append([-shoulder_w, shoulder_y, station.z])
     pts.append([-belt_w, belt_y, station.z])
+    pts.append([-rocker_w, rocker_y, station.z])
     return np.asarray(pts, dtype=np.float64)
 
 
-def _compile_loft(prim: LoftPrimitive) -> trimesh.Trimesh:
-    subdivs = max(28, prim.subdivisions)
-    radial = max(12, prim.radialSegments)
-    samples = _sample_stations(prim.stations, subdivs)
+def _apply_wheel_arch_to_station(
+    st: LoftStation,
+    wheel_set: WheelSetPrimitive | None,
+) -> LoftStation:
+    if wheel_set is None:
+        return st
+    belt_y = st.yBelt if st.yBelt is not None else (st.yBottom + st.yTop) * 0.52
+    y_bot = st.yBottom
+    hw_bot = st.halfWidthBottom
+
+    for wz, rad in ((wheel_set.frontZ, wheel_set.frontRadius), (wheel_set.rearZ, wheel_set.rearRadius)):
+        yc = wheel_set.yCenter if wheel_set.yCenter is not None else rad
+        arch_r = rad * 1.15
+        dz = abs(st.z - wz)
+        if dz < arch_r:
+            arch_top = yc + math.sqrt(max(0.0, arch_r * arch_r - dz * dz)) * 0.85
+            y_bot = max(y_bot, min(belt_y - 1.0, arch_top))
+            tuck = 1.0 - 0.22 * (1.0 - dz / arch_r)
+            hw_bot = min(hw_bot, st.halfWidthBottom * tuck)
+
+    return LoftStation(
+        z=st.z,
+        halfWidthBottom=hw_bot,
+        halfWidthBelt=st.halfWidthBelt,
+        halfWidthTop=st.halfWidthTop,
+        yBottom=y_bot,
+        yBelt=st.yBelt,
+        yTop=st.yTop,
+        crown=st.crown,
+    )
+
+
+def _compile_loft(
+    prim: LoftPrimitive,
+    wheel_set: WheelSetPrimitive | None = None,
+) -> trimesh.Trimesh:
+    subdivs = max(44 if wheel_set is not None else 28, prim.subdivisions)
+    radial = max(14, prim.radialSegments)
+    samples = [_apply_wheel_arch_to_station(s, wheel_set) for s in _sample_stations(prim.stations, subdivs)]
     rings = [_station_ring(st, radial) for st in samples]
     ring_len = len(rings[0])
     faces: list[list[int]] = []
@@ -178,50 +222,84 @@ def _compile_loft(prim: LoftPrimitive) -> trimesh.Trimesh:
     return _ensure_outward_winding(mesh)
 
 
-def _build_single_wheel(radius: float, width: float, spoke_count: int) -> trimesh.Trimesh:
-    parts: list[trimesh.Trimesh] = []
+def _make_wheel_lip_ring(radius_outer: float, radius_inner: float, width: float, sections: int = 28) -> trimesh.Trimesh:
+    """Create a hollow X-aligned alloy wheel lip ring enclosing dark spokes/drum."""
+    hx = width * 0.5
+    verts: list[list[float]] = []
+    for x in (-hx, hx):
+        for r in (radius_outer, radius_inner):
+            for i in range(sections):
+                a = (2.0 * math.pi * i) / sections
+                verts.append([x, math.cos(a) * r, math.sin(a) * r])
+
+    faces: list[list[int]] = []
+    o_neg, i_neg = 0, sections
+    o_pos, i_pos = 2 * sections, 3 * sections
+    for k in range(sections):
+        kn = (k + 1) % sections
+        # Outer cylindrical surface & inner cylindrical wall
+        faces.extend([[o_neg + k, o_pos + k, o_pos + kn], [o_neg + k, o_pos + kn, o_neg + kn]])
+        faces.extend([[i_neg + k, i_neg + kn, i_pos + kn], [i_neg + k, i_pos + kn, i_pos + k]])
+        # Side faces (-X and +X rings)
+        faces.extend([[o_neg + k, o_neg + kn, i_neg + kn], [o_neg + k, i_neg + kn, i_neg + k]])
+        faces.extend([[o_pos + k, i_pos + kn, o_pos + kn], [o_pos + k, i_pos + k, i_pos + kn]])
+    mesh = trimesh.Trimesh(vertices=np.asarray(verts, dtype=np.float64), faces=np.asarray(faces, dtype=np.int64), process=True)
+    return _ensure_outward_winding(mesh)
+
+
+def _build_single_wheel(
+    radius: float,
+    width: float,
+    spoke_count: int,
+) -> tuple[trimesh.Trimesh, trimesh.Trimesh]:
+    tire_parts: list[trimesh.Trimesh] = []
+    rim_parts: list[trimesh.Trimesh] = []
     rot_x = trimesh.transformations.rotation_matrix(math.pi / 2.0, [0.0, 1.0, 0.0])
 
-    # Main tire cylinder + inner wheel rim flange
-    tire = trimesh.creation.cylinder(radius=radius, height=width, sections=32)
+    # Outer rubber tire barrel & recessed inner dark brake backing
+    tire = trimesh.creation.cylinder(radius=radius, height=width * 0.90, sections=32)
     tire.apply_transform(rot_x)
-    parts.append(tire)
+    tire_parts.append(tire)
 
-    rim = trimesh.creation.cylinder(radius=radius * 0.68, height=width * 0.94, sections=24)
-    rim.apply_transform(rot_x)
-    parts.append(rim)
+    # Outer chrome lip ring sits slightly proud of dark barrel so dark gaps show between spokes
+    rim_lip = _make_wheel_lip_ring(radius * 0.72, radius * 0.56, width * 0.95, sections=28)
+    rim_parts.append(rim_lip)
 
-    hub = trimesh.creation.cylinder(radius=radius * 0.28, height=width * 0.98, sections=16)
+    hub = trimesh.creation.cylinder(radius=radius * 0.25, height=width * 0.99, sections=16)
     hub.apply_transform(rot_x)
-    parts.append(hub)
+    rim_parts.append(hub)
 
-    # Recessed flush spokes — never protrude past tire width
-    spoke_len = radius * 0.56
+    spoke_len = radius * 0.58
     for i in range(spoke_count):
         angle = (2.0 * math.pi * i) / spoke_count
-        spoke = trimesh.creation.box(extents=[width * 0.86, radius * 0.12, spoke_len])
+        spoke = trimesh.creation.box(extents=[width * 0.95, radius * 0.11, spoke_len])
         spoke.apply_translation([0.0, 0.0, spoke_len * 0.5])
         spoke.apply_transform(trimesh.transformations.rotation_matrix(angle, [1.0, 0.0, 0.0]))
-        parts.append(spoke)
+        rim_parts.append(spoke)
 
-    return trimesh.util.concatenate(parts)
+    return trimesh.util.concatenate(tire_parts), trimesh.util.concatenate(rim_parts)
 
 
-def _compile_wheel_set(prim: WheelSetPrimitive) -> trimesh.Trimesh:
-    meshes: list[trimesh.Trimesh] = []
+def _compile_wheel_set(prim: WheelSetPrimitive) -> tuple[trimesh.Trimesh, trimesh.Trimesh]:
+    tires: list[trimesh.Trimesh] = []
+    rims: list[trimesh.Trimesh] = []
     for side in (-1.0, 1.0):
         front_y = prim.yCenter if prim.yCenter is not None else prim.frontRadius
         rear_y = prim.yCenter if prim.yCenter is not None else prim.rearRadius
 
-        fw = _build_single_wheel(prim.frontRadius, prim.frontWidth, prim.spokeCount)
-        fw.apply_translation([side * prim.trackHalfWidth, front_y, prim.frontZ])
-        meshes.append(fw)
+        ft, fr = _build_single_wheel(prim.frontRadius, prim.frontWidth, prim.spokeCount)
+        ft.apply_translation([side * prim.trackHalfWidth, front_y, prim.frontZ])
+        fr.apply_translation([side * prim.trackHalfWidth, front_y, prim.frontZ])
+        tires.append(ft)
+        rims.append(fr)
 
-        rw = _build_single_wheel(prim.rearRadius, prim.rearWidth, prim.spokeCount)
-        rw.apply_translation([side * prim.trackHalfWidth, rear_y, prim.rearZ])
-        meshes.append(rw)
+        rt, rr = _build_single_wheel(prim.rearRadius, prim.rearWidth, prim.spokeCount)
+        rt.apply_translation([side * prim.trackHalfWidth, rear_y, prim.rearZ])
+        rr.apply_translation([side * prim.trackHalfWidth, rear_y, prim.rearZ])
+        tires.append(rt)
+        rims.append(rr)
 
-    return trimesh.util.concatenate(meshes)
+    return trimesh.util.concatenate(tires), trimesh.util.concatenate(rims)
 
 
 def _polygon_area(pts: list[tuple[float, float]]) -> float:
@@ -344,6 +422,9 @@ def _compile_cylinder(prim: CylinderPrimitive) -> trimesh.Trimesh:
         mesh.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2.0, [0.0, 1.0, 0.0]))
     elif prim.axis == "y":
         mesh.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2.0, [1.0, 0.0, 0.0]))
+    rx, ry, rz = [math.radians(a) for a in prim.rotationDeg]
+    if abs(rx) + abs(ry) + abs(rz) > 1e-6:
+        mesh.apply_transform(trimesh.transformations.euler_matrix(rx, ry, rz))
     return _apply_offset_and_mirror(mesh, prim.offset, prim.mirrorX)
 
 
@@ -372,12 +453,17 @@ def _smooth_vertex_normals(
     return vn / norms
 
 
-def _compute_car_atlas_uvs(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
-    """Split faces cleanly and project into a 4-quadrant car UV atlas:
-    - Top (ny > 0.55):       u in [0.02..0.48], v in [0.52..0.98] (PIL top row -> GLTF top-left)
-    - Side (|nx| >= |nz|):   u in [0.52..0.98], v in [0.52..0.98]
-    - Front (nz <= -0.55):   u in [0.02..0.48], v in [0.02..0.48]
-    - Rear (nz > 0.55):      u in [0.52..0.98], v in [0.02..0.48]
+def _compute_car_atlas_uvs(
+    mesh: trimesh.Trimesh,
+    smooth_cos_threshold: float = 0.72,
+) -> trimesh.Trimesh:
+    """Split faces cleanly and project into the 6-zone 1024x1024 car UV atlas:
+    - Top    (ny > 0.55):       u in [0.02..0.48], v in [0.685..0.985]
+    - +XSide (|nx|>=|nz|, nx>0):u in [0.52..0.98], v in [0.685..0.985]
+    - Front  (nz <= 0):         u in [0.02..0.48], v in [0.350..0.650]
+    - -XSide (|nx|>=|nz|, nx<0):u in [0.52..0.98], v in [0.350..0.650]
+    - Rear   (nz > 0):          u in [0.02..0.48], v in [0.020..0.320]
+    - Bottom (ny < -0.55):      u in [0.52..0.98], v in [0.020..0.320]
     """
     verts = mesh.vertices
     faces = mesh.faces
@@ -385,7 +471,6 @@ def _compute_car_atlas_uvs(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
     bmin, bmax = mesh.bounds
     span = np.maximum(bmax - bmin, 1e-4)
 
-    # Compute crease-aware smooth normals on the welded mesh before splitting for UV seams
     welded_vn = _smooth_vertex_normals(verts, faces, fn)
     out_verts = np.zeros((len(faces) * 3, 3), dtype=np.float64)
     out_normals = np.zeros((len(faces) * 3, 3), dtype=np.float64)
@@ -403,7 +488,7 @@ def _compute_car_atlas_uvs(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
             x, y, z = tri[k]
             vn = welded_vn[face[k]]
             dot = float(np.clip(np.dot(vn, f_norm), -1.0, 1.0))
-            out_normals[base + k] = vn if dot > 0.72 else f_norm
+            out_normals[base + k] = vn if dot > smooth_cos_threshold else f_norm
 
             ux = (x - bmin[0]) / span[0]
             uy = (y - bmin[1]) / span[1]
@@ -411,18 +496,23 @@ def _compute_car_atlas_uvs(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
 
             if ny > 0.55:
                 u = 0.02 + ux * 0.46
-                v = 0.52 + (1.0 - uz) * 0.46
+                v = 0.685 + (1.0 - uz) * 0.30
+            elif ny < -0.55:
+                u = 0.52 + ux * 0.46
+                v = 0.02 + uz * 0.30
             elif abs(nx) >= abs(nz):
-                # Mirror longitudinal U on +X vs -X side so decals read left-to-right on both flanks
-                side_u = (1.0 - uz) if nx > 0 else uz
-                u = 0.52 + side_u * 0.46
-                v = 0.52 + uy * 0.46
+                if nx > 0:
+                    u = 0.52 + (1.0 - uz) * 0.46
+                    v = 0.685 + uy * 0.30
+                else:
+                    u = 0.52 + uz * 0.46
+                    v = 0.35 + uy * 0.30
             elif nz <= 0:
                 u = 0.02 + ux * 0.46
-                v = 0.02 + uy * 0.46
+                v = 0.35 + uy * 0.30
             else:
-                u = 0.52 + (1.0 - ux) * 0.46
-                v = 0.02 + uy * 0.46
+                u = 0.02 + (1.0 - ux) * 0.46
+                v = 0.02 + uy * 0.30
 
             out_uvs[base + k] = [u, v]
 
@@ -436,27 +526,40 @@ def _compute_car_atlas_uvs(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
     return textured
 
 
-def _extract_max_chassis_width(spec: DiecastMeshSpec) -> float | None:
+def _extract_wheel_set(spec: DiecastMeshSpec) -> WheelSetPrimitive | None:
     for part in spec.parts:
         for prim in part.primitives:
             if isinstance(prim, WheelSetPrimitive):
-                inner_half = prim.trackHalfWidth - max(prim.frontWidth, prim.rearWidth) * 0.5 - 0.8
-                return max(4.0, inner_half * 2.0)
+                return prim
     return None
+
+
+def _extract_max_chassis_width(spec: DiecastMeshSpec) -> float | None:
+    ws = _extract_wheel_set(spec)
+    if ws is None:
+        return None
+    inner_half = ws.trackHalfWidth - max(ws.frontWidth, ws.rearWidth) * 0.5 - 0.8
+    return max(4.0, inner_half * 2.0)
 
 
 def _compile_part(
     part: MeshPartSpec,
     max_chassis_width: float | None,
+    wheel_set: WheelSetPrimitive | None,
     pbr_maps: GeneratedPbrMaps | None,
-) -> trimesh.Trimesh:
+    smooth_cos_threshold: float = 0.72,
+) -> list[tuple[str, trimesh.Trimesh]]:
     meshes: list[trimesh.Trimesh] = []
+    rim_meshes: list[trimesh.Trimesh] = []
+    is_body = part.name.lower() == "body"
     clamp_w = max_chassis_width if part.name.lower() == "chassis" else None
     for prim in part.primitives:
         if isinstance(prim, LoftPrimitive):
-            meshes.append(_compile_loft(prim))
+            meshes.append(_compile_loft(prim, wheel_set=wheel_set if is_body else None))
         elif isinstance(prim, WheelSetPrimitive):
-            meshes.append(_compile_wheel_set(prim))
+            tires, rims = _compile_wheel_set(prim)
+            meshes.append(tires)
+            rim_meshes.append(rims)
         elif isinstance(prim, ExtrudeProfilePrimitive):
             meshes.append(_compile_extrude(prim))
         elif isinstance(prim, BoxPrimitive):
@@ -473,8 +576,8 @@ def _compile_part(
     if len(combined.faces) == 0 or not np.isfinite(combined.vertices).all():
         raise StageError("build_mesh", f"Part '{part.name}' produced invalid geometry.")
 
-    if part.name.lower() == "body" and pbr_maps is not None:
-        combined = _compute_car_atlas_uvs(combined)
+    if is_body and pbr_maps is not None:
+        combined = _compute_car_atlas_uvs(combined, smooth_cos_threshold=smooth_cos_threshold)
         material = PBRMaterial(
             name=part.name,
             baseColorFactor=[255, 255, 255, 255],
@@ -486,7 +589,28 @@ def _compile_part(
             alphaMode="OPAQUE",
         )
         combined.visual = trimesh.visual.TextureVisuals(uv=combined.visual.uv, material=material)
-        return combined
+        return [(part.name, combined)]
+
+    if rim_meshes:
+        tire_mat = PBRMaterial(
+            name=f"{part.name}_tire",
+            baseColorFactor=[22, 24, 28, 255],
+            metallicFactor=0.05,
+            roughnessFactor=0.86,
+            alphaMode="OPAQUE",
+        )
+        combined.visual = trimesh.visual.TextureVisuals(material=tire_mat)
+
+        rim_combined = trimesh.util.concatenate(rim_meshes)
+        rim_mat = PBRMaterial(
+            name=f"{part.name}_rim",
+            baseColorFactor=[222, 227, 232, 255],
+            metallicFactor=0.94,
+            roughnessFactor=0.16,
+            alphaMode="OPAQUE",
+        )
+        rim_combined.visual = trimesh.visual.TextureVisuals(material=rim_mat)
+        return [(part.name, combined), (f"{part.name}_rim", rim_combined)]
 
     rgba = _hex_to_rgba(part.material.baseColorHex, part.material.opacity)
     material = PBRMaterial(
@@ -497,7 +621,7 @@ def _compile_part(
         alphaMode="BLEND" if part.material.opacity < 0.99 else "OPAQUE",
     )
     combined.visual = trimesh.visual.TextureVisuals(material=material)
-    return combined
+    return [(part.name, combined)]
 
 
 def run_build_mesh(
@@ -520,15 +644,31 @@ def run_build_mesh(
     )
 
     tex_work_dir = work_dir / slug / "textures"
-    pbr_maps = generate_car_pbr_textures(livery=livery, out_dir=tex_work_dir, size=1024)
+    pbr_maps = generate_car_pbr_textures(
+        livery=livery,
+        out_dir=tex_work_dir,
+        size=1024,
+        dims=spec.dimensionsMm,
+    )
+    smooth_threshold = 0.85 if livery.paintFinish == "matte" else 0.72
 
+    wheel_set = _extract_wheel_set(spec)
     max_chassis_width = _extract_max_chassis_width(spec)
-    part_meshes: list[tuple[MeshPartSpec, trimesh.Trimesh]] = []
+    compiled_geoms: list[tuple[str, trimesh.Trimesh]] = []
+    manifest_parts: list[PartManifest] = []
     total_faces = 0
     for part in spec.parts:
-        mesh = _compile_part(part, max_chassis_width=max_chassis_width, pbr_maps=pbr_maps)
-        total_faces += len(mesh.faces)
-        part_meshes.append((part, mesh))
+        sub_geoms = _compile_part(
+            part,
+            max_chassis_width=max_chassis_width,
+            wheel_set=wheel_set,
+            pbr_maps=pbr_maps,
+            smooth_cos_threshold=smooth_threshold,
+        )
+        for node_name, mesh in sub_geoms:
+            total_faces += len(mesh.faces)
+            compiled_geoms.append((node_name, mesh))
+        manifest_parts.append(PartManifest(name=part.name, recolorable=part.recolorable))
 
     if total_faces == 0 or total_faces > MAX_TOTAL_FACES:
         raise StageError(
@@ -537,8 +677,8 @@ def run_build_mesh(
         )
 
     scene = trimesh.Scene()
-    for part, mesh in part_meshes:
-        scene.add_geometry(mesh, node_name=part.name, geom_name=part.name)
+    for node_name, mesh in compiled_geoms:
+        scene.add_geometry(mesh, node_name=node_name, geom_name=node_name)
 
     bounds = scene.bounds
     if bounds is None:
@@ -567,7 +707,7 @@ def run_build_mesh(
         casting=spec.casting,
         modelNumber=spec.modelNumber,
         dimensionsMm=actual_dims,
-        parts=[PartManifest(name=p.name, recolorable=p.recolorable) for p, _ in part_meshes],
+        parts=manifest_parts,
         glbPath="model.glb",
         textures=TextureManifest(),
         sourcePhotoCount=source_photo_count,

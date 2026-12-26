@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "slug": "the-dark-knight-batmobile",
   "name": "The Dark Knight Batmobile",
-  "casting": "Tumbler",
+  "casting": "Batmobile Tumbler",
   "modelNumber": "JJL13-N7C5",
   "dimensionsMm": {
-    "length": 80.2,
-    "width": 42.0,
-    "height": 19.0
+    "length": 79.5,
+    "width": 37.07,
+    "height": 23.82
   },
   "parts": [
     {
@@ -23,6 +23,10 @@
       "recolorable": false
     },
     {
+      "name": "chassis",
+      "recolorable": false
+    },
+    {
       "name": "trim",
       "recolorable": false
     }
@@ -35,6 +39,6 @@
     "livery": "textures/livery.json"
   },
   "sourcePhotoCount": 0,
-  "createdAt": "2026-12-26T07:20:09.577662+00:00",
+  "createdAt": "2026-12-26T07:41:36.562383+00:00",
   "generator": "gemini-api"
 }

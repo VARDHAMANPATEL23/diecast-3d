@@ -47,11 +47,15 @@ class Manifest(BaseModel):
 
 
 class LiverySpec(BaseModel):
-    """Editable PBR surface, livery decals, specular, and AO configuration."""
+    """Editable PBR surface, livery decals, window masks, specular, and AO configuration."""
 
     bodyColorHex: str = Field(default="#c8281c", pattern=r"^#[0-9a-fA-F]{6}$")
     roofColorHex: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     accentColorHex: str = Field(default="#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")
+    bumperColorHex: str | None = Field(default="#cfd4da", pattern=r"^#[0-9a-fA-F]{6}$")
+    windowTintHex: str = Field(default="#191f24", pattern=r"^#[0-9a-fA-F]{6}$")
+    windshieldStyle: Literal["split", "panoramic", "canopy", "none"] = "panoramic"
+    sideWindowStyle: Literal["cab", "full", "slit", "none"] = "cab"
     sideBadgeText: str = ""
     frontBadgeText: str = ""
     hasSunroof: bool = False
@@ -151,6 +155,7 @@ class CylinderPrimitive(BaseModel):
     height: float = Field(gt=0.05)
     axis: Literal["x", "y", "z"] = "y"
     offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    rotationDeg: tuple[float, float, float] = (0.0, 0.0, 0.0)
     sections: int = Field(default=20, ge=6, le=48)
     mirrorX: bool = False
 

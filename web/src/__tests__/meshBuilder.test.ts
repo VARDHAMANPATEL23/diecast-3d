@@ -57,7 +57,7 @@ describe("TypeScript GLB meshBuilder", () => {
     const jsonText = new TextDecoder().decode(glb.subarray(20, 20 + jsonLen)).trim();
     const gltf = JSON.parse(jsonText);
     expect(gltf.asset.version).toBe("2.0");
-    expect(gltf.nodes.map((n: { name: string }) => n.name)).toEqual(["body", "wheels"]);
+    expect(gltf.nodes.map((n: { name: string }) => n.name)).toEqual(["body", "wheels", "wheels_rim"]);
 
     // Verify overall model is grounded at y=0 across all parts
     const posAccessors = gltf.meshes.map(
@@ -71,5 +71,70 @@ describe("TypeScript GLB meshBuilder", () => {
       { name: "body", recolorable: true },
       { name: "wheels", recolorable: false },
     ]);
+  });
+
+  it("carves wheel arches into body lofts and tilts rotated exhaust cylinders", () => {
+    const spec: DiecastMeshSpec = {
+      name: "Sculpted Kombi",
+      casting: "Kool Kombi",
+      modelNumber: "KOM80",
+      dimensionsMm: { length: 60, width: 28, height: 26 },
+      parts: [
+        {
+          name: "body",
+          recolorable: true,
+          material: { baseColorHex: "#d0312d", metallic: 0.4, roughness: 0.25 },
+          primitives: [
+            {
+              kind: "loft",
+              subdivisions: 48,
+              stations: [
+                { z: -28, halfWidthBottom: 11.5, halfWidthBelt: 13, halfWidthTop: 10.5, yBottom: 2.5, yBelt: 14, yTop: 24.5, crown: 1.2 },
+                { z: 0, halfWidthBottom: 12.2, halfWidthBelt: 13.4, halfWidthTop: 11, yBottom: 2.5, yBelt: 14.5, yTop: 25, crown: 1.3 },
+                { z: 28, halfWidthBottom: 11.8, halfWidthBelt: 13, halfWidthTop: 10.8, yBottom: 3, yBelt: 14.5, yTop: 24.8, crown: 1.0 },
+              ],
+            },
+          ],
+        },
+        {
+          name: "wheels",
+          recolorable: false,
+          material: { baseColorHex: "#141619", metallic: 0.1, roughness: 0.85 },
+          primitives: [
+            {
+              kind: "wheel_set",
+              frontZ: -16,
+              rearZ: 14,
+              trackHalfWidth: 10.5,
+              frontRadius: 5,
+              rearRadius: 5.8,
+              frontWidth: 4.2,
+              rearWidth: 5.2,
+            },
+          ],
+        },
+        {
+          name: "trim",
+          recolorable: false,
+          material: { baseColorHex: "#cfd4da", metallic: 0.9, roughness: 0.2 },
+          primitives: [
+            {
+              kind: "cylinder",
+              radius: 1.1,
+              height: 7.5,
+              axis: "z",
+              offset: [4.5, 6.2, 28],
+              rotationDeg: [-28, 0, 0],
+              mirrorX: true,
+            },
+          ],
+        },
+      ],
+    };
+    const { glb } = buildGlbFromMeshSpec(spec, "sculpted-kombi", 5);
+    const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+    const jsonLen = view.getUint32(12, true);
+    const gltf = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLen)).trim());
+    expect(gltf.nodes.map((n: { name: string }) => n.name)).toEqual(["body", "wheels", "wheels_rim", "trim"]);
   });
 });

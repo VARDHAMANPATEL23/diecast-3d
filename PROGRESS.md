@@ -36,4 +36,8 @@
 ## Phase 5: End-to-End & Finish
 - [x] Playwright E2E suite (`tests/e2e/app.spec.ts`): all 5 flows verified (`4 passed`).
 - [x] Updated `README.md` with setup, pipeline CLI, capture guide, and limits.
-- [x] Final verification (`make lint && make test && make test-slow && make test-e2e && tsc --noEmit && bun run build`).
+## Phase 6: Sculpted Silhouette, Two-Tone Wheels & 6-Zone PBR Fidelity Upgrade
+- [x] Upgraded `pipeline/stages/build_mesh.py` & `web/src/lib/meshBuilder.ts`: sculpted multi-beltline loft rings with circular wheel-arch carving, two-tone dark rubber tires (`wheels`) + hollow chrome spoked alloy rims (`wheels_rim`), `rotationDeg` support on cylinders, and crease-aware smooth normals (crisp 0.85 threshold on matte stealth cars, silky 0.72 on gloss).
+- [x] Upgraded `pipeline/stages/texture_gen.py`: 6-zone `1024x1024` PBR UV atlas (`Top` with subtle `80` watermarks & ribbed sunroof, independent `+X` Right & `-X` Left flanks with aspect-ratio-corrected `"8 (MATTEL)"` roundel + cab/full windows, `Front` split/panoramic windshield + badge + headlights, `Rear` louvered flat-four engine bay + valve covers + pulley + taillights, and metallic `Bottom` diecast baseplate).
+- [x] Upgraded `pipeline/stages/synthesize.py`, `pipeline/config.py`, `pipeline/gemini_client.py`, `web/src/lib/env.ts`, & `web/src/lib/gemini.ts`: set resilient `gemini-2.5-flash` primary with multi-model fallback (`HttpOptions(timeout=45000)`), Euler/mirror rules, and automatic geometric quality inspection + one-pass repair (`inspect_mesh_spec_quality`).
+- [x] Rebuilt `kool-kombi-80th` and `the-dark-knight-batmobile`, passed full verification (`make lint`, `19` pytest unit, `20` vitest unit, `2` slow pytest integration, `tsc --noEmit`, `bun run build`, `4` Playwright E2E), and visually verified updated screenshots.

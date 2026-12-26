@@ -10,8 +10,10 @@ export interface MeshMaterialSpec {
 export interface LoftStation {
   z: number;
   halfWidthBottom: number;
+  halfWidthBelt?: number | null;
   halfWidthTop: number;
   yBottom: number;
+  yBelt?: number | null;
   yTop: number;
   crown?: number;
 }
@@ -56,6 +58,7 @@ export type PrimitiveSpec =
       height: number;
       axis?: "x" | "y" | "z";
       offset?: [number, number, number];
+      rotationDeg?: [number, number, number];
       sections?: number;
       mirrorX?: boolean;
     }
@@ -188,12 +191,30 @@ function compileBox(
   return applyOffsetAndMirror({ positions, indices }, offset, mirrorX);
 }
 
+function rotatePositions(positions: number[], rotationDeg: [number, number, number]): number[] {
+  const [rx, ry, rz] = rotationDeg.map((d) => (d * Math.PI) / 180);
+  if (Math.abs(rx) + Math.abs(ry) + Math.abs(rz) < 1e-6) return positions;
+  const cx = Math.cos(rx), sx = Math.sin(rx);
+  const cy = Math.cos(ry), sy = Math.sin(ry);
+  const cz = Math.cos(rz), sz = Math.sin(rz);
+  return transformPositions(positions, (px, py, pz) => {
+    const y1 = py * cx - pz * sx;
+    const z1 = py * sx + pz * cx;
+    const x2 = px * cy + z1 * sy;
+    const z2 = -px * sy + z1 * cy;
+    const x3 = x2 * cz - y1 * sz;
+    const y3 = x2 * sz + y1 * cz;
+    return [x3, y3, z2];
+  });
+}
+
 function compileCylinder(
   radius: number,
   height: number,
   axis: "x" | "y" | "z" = "y",
   sections = 20,
   offset: [number, number, number] = [0, 0, 0],
+  rotationDeg: [number, number, number] = [0, 0, 0],
   mirrorX = false,
 ): RawGeometry {
   const half = height / 2;
@@ -229,6 +250,7 @@ function compileCylinder(
   } else if (axis === "z") {
     rotated = transformPositions(positions, (x, y, z) => [x, -z, y]);
   }
+  rotated = rotatePositions(rotated, rotationDeg);
   return applyOffsetAndMirror({ positions: rotated, indices }, offset, mirrorX);
 }
 
@@ -244,62 +266,120 @@ function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): 
   );
 }
 
+type WheelSetSpec = Extract<PrimitiveSpec, { kind: "wheel_set" }>;
+
+function normStation(st: LoftStation): Required<Omit<LoftStation, "halfWidthBelt" | "yBelt">> & { halfWidthBelt: number; yBelt: number } {
+  const yBelt = st.yBelt ?? (st.yBottom + st.yTop) * 0.52;
+  const halfWidthBelt = st.halfWidthBelt ?? Math.max(st.halfWidthBottom, st.halfWidthTop) * 1.03;
+  return {
+    z: st.z,
+    halfWidthBottom: st.halfWidthBottom,
+    halfWidthBelt,
+    halfWidthTop: st.halfWidthTop,
+    yBottom: st.yBottom,
+    yBelt,
+    yTop: st.yTop,
+    crown: st.crown ?? 0,
+  };
+}
+
+function applyWheelArch(
+  st: ReturnType<typeof normStation>,
+  wheelSet: WheelSetSpec | null,
+): ReturnType<typeof normStation> {
+  if (!wheelSet) return st;
+  let yBot = st.yBottom;
+  let hwBot = st.halfWidthBottom;
+  for (const [wz, rad] of [
+    [wheelSet.frontZ, wheelSet.frontRadius],
+    [wheelSet.rearZ, wheelSet.rearRadius],
+  ] as const) {
+    const yc = wheelSet.yCenter ?? rad;
+    const archR = rad * 1.15;
+    const dz = Math.abs(st.z - wz);
+    if (dz < archR) {
+      const archTop = yc + Math.sqrt(Math.max(0, archR * archR - dz * dz)) * 0.85;
+      yBot = Math.max(yBot, Math.min(st.yBelt - 1.0, archTop));
+      const tuck = 1.0 - 0.22 * (1.0 - dz / archR);
+      hwBot = Math.min(hwBot, st.halfWidthBottom * tuck);
+    }
+  }
+  return { ...st, yBottom: yBot, halfWidthBottom: hwBot };
+}
+
 function compileLoft(
   stations: LoftStation[],
-  subdivisions = 28,
-  radialSegments = 12,
+  subdivisions = 36,
+  radialSegments = 16,
+  wheelSet: WheelSetSpec | null = null,
 ): RawGeometry {
-  const ordered = [...stations].sort((a, b) => a.z - b.z);
-  const samples: LoftStation[] = [];
+  const ordered = [...stations].map(normStation).sort((a, b) => a.z - b.z);
+  const effectiveSubdivs = Math.max(wheelSet ? 44 : 28, subdivisions);
+  const samples: Array<ReturnType<typeof normStation>> = [];
   if (ordered.length === 2) {
     const [s0, s1] = ordered;
-    for (let i = 0; i < subdivisions; i++) {
-      const t = i / Math.max(1, subdivisions - 1);
+    for (let i = 0; i < effectiveSubdivs; i++) {
+      const t = i / Math.max(1, effectiveSubdivs - 1);
       samples.push({
         z: s0.z + (s1.z - s0.z) * t,
         halfWidthBottom: s0.halfWidthBottom + (s1.halfWidthBottom - s0.halfWidthBottom) * t,
+        halfWidthBelt: s0.halfWidthBelt + (s1.halfWidthBelt - s0.halfWidthBelt) * t,
         halfWidthTop: s0.halfWidthTop + (s1.halfWidthTop - s0.halfWidthTop) * t,
         yBottom: s0.yBottom + (s1.yBottom - s0.yBottom) * t,
+        yBelt: s0.yBelt + (s1.yBelt - s0.yBelt) * t,
         yTop: s0.yTop + (s1.yTop - s0.yTop) * t,
-        crown: (s0.crown ?? 0) + ((s1.crown ?? 0) - (s0.crown ?? 0)) * t,
+        crown: s0.crown + (s1.crown - s0.crown) * t,
       });
     }
   } else {
     const padded = [ordered[0], ...ordered, ordered[ordered.length - 1]];
     const segs = ordered.length - 1;
-    for (let i = 0; i < subdivisions; i++) {
-      const u = (i / Math.max(1, subdivisions - 1)) * segs;
+    for (let i = 0; i < effectiveSubdivs; i++) {
+      const u = (i / Math.max(1, effectiveSubdivs - 1)) * segs;
       const idx = Math.min(Math.floor(u), segs - 1);
       const t = u - idx;
       const a = padded[idx], b = padded[idx + 1], c = padded[idx + 2], d = padded[idx + 3];
       samples.push({
         z: catmullRom(a.z, b.z, c.z, d.z, t),
-        halfWidthBottom: Math.max(0.1, catmullRom(a.halfWidthBottom, b.halfWidthBottom, c.halfWidthBottom, d.halfWidthBottom, t)),
-        halfWidthTop: Math.max(0.1, catmullRom(a.halfWidthTop, b.halfWidthTop, c.halfWidthTop, d.halfWidthTop, t)),
+        halfWidthBottom: Math.max(0.2, catmullRom(a.halfWidthBottom, b.halfWidthBottom, c.halfWidthBottom, d.halfWidthBottom, t)),
+        halfWidthBelt: Math.max(0.2, catmullRom(a.halfWidthBelt, b.halfWidthBelt, c.halfWidthBelt, d.halfWidthBelt, t)),
+        halfWidthTop: Math.max(0.2, catmullRom(a.halfWidthTop, b.halfWidthTop, c.halfWidthTop, d.halfWidthTop, t)),
         yBottom: catmullRom(a.yBottom, b.yBottom, c.yBottom, d.yBottom, t),
+        yBelt: catmullRom(a.yBelt, b.yBelt, c.yBelt, d.yBelt, t),
         yTop: catmullRom(a.yTop, b.yTop, c.yTop, d.yTop, t),
-        crown: catmullRom(a.crown ?? 0, b.crown ?? 0, c.crown ?? 0, d.crown ?? 0, t),
+        crown: catmullRom(a.crown, b.crown, c.crown, d.crown, t),
       });
     }
   }
 
-  const nTop = Math.max(3, Math.floor(radialSegments / 2));
-  const ringLen = 2 + (nTop + 1);
+  const carved = samples.map((st) => applyWheelArch(st, wheelSet));
+  const nTop = Math.max(6, Math.floor(radialSegments / 2));
+  const ringLen = 8 + (nTop + 1);
   const positions: number[] = [];
   const indices: number[] = [];
 
-  for (const st of samples) {
+  for (const st of carved) {
+    const rockerY = st.yBottom + (st.yBelt - st.yBottom) * 0.48;
+    const rockerW = st.halfWidthBottom + (st.halfWidthBelt - st.halfWidthBottom) * 0.72;
+    const shoulderY = st.yBelt + (st.yTop - st.yBelt) * 0.62;
+    const shoulderW = st.halfWidthBelt + (st.halfWidthTop - st.halfWidthBelt) * 0.48;
     positions.push(-st.halfWidthBottom, st.yBottom, st.z);
     positions.push(st.halfWidthBottom, st.yBottom, st.z);
+    positions.push(rockerW, rockerY, st.z);
+    positions.push(st.halfWidthBelt, st.yBelt, st.z);
+    positions.push(shoulderW, shoulderY, st.z);
     for (let i = 0; i <= nTop; i++) {
       const u = i / nTop;
       const x = st.halfWidthTop * (1 - 2 * u);
-      const y = st.yTop + Math.sin(Math.PI * u) * (st.crown ?? 0);
+      const y = st.yTop + Math.sin(Math.PI * u) * st.crown;
       positions.push(x, y, st.z);
     }
+    positions.push(-shoulderW, shoulderY, st.z);
+    positions.push(-st.halfWidthBelt, st.yBelt, st.z);
+    positions.push(-rockerW, rockerY, st.z);
   }
 
-  for (let s = 0; s < samples.length - 1; s++) {
+  for (let s = 0; s < carved.length - 1; s++) {
     const b0 = s * ringLen;
     const b1 = (s + 1) * ringLen;
     for (let j = 0; j < ringLen; j++) {
@@ -317,7 +397,7 @@ function compileLoft(
   }
   positions.push(fcx / ringLen, fcy / ringLen, fcz / ringLen);
 
-  const lastBase = (samples.length - 1) * ringLen;
+  const lastBase = (carved.length - 1) * ringLen;
   const rearCenterIdx = positions.length / 3;
   let rcx = 0, rcy = 0, rcz = 0;
   for (let j = 0; j < ringLen; j++) {
@@ -335,22 +415,20 @@ function compileLoft(
   return { positions, indices };
 }
 
-function compileWheelSet(prim: Extract<PrimitiveSpec, { kind: "wheel_set" }>): RawGeometry {
-  const combined: RawGeometry = { positions: [], indices: [] };
+function compileWheelSet(prim: WheelSetSpec): { tires: RawGeometry; rims: RawGeometry } {
+  const tires: RawGeometry = { positions: [], indices: [] };
+  const rims: RawGeometry = { positions: [], indices: [] };
   const spokes = prim.spokeCount ?? 5;
   const buildWheel = (radius: number, width: number, cx: number, cy: number, cz: number) => {
-    const tire = compileCylinder(radius, width, "x", 24, [cx, cy, cz]);
-    appendGeometry(combined, tire);
-    const hub = compileCylinder(radius * 0.34, width * 1.06, "x", 14, [cx, cy, cz]);
-    appendGeometry(combined, hub);
+    appendGeometry(tires, compileCylinder(radius, width * 0.9, "x", 28, [cx, cy, cz]));
+    appendGeometry(rims, compileCylinder(radius * 0.68, width * 0.94, "x", 24, [cx, cy, cz]));
+    appendGeometry(rims, compileCylinder(radius * 0.25, width * 0.99, "x", 16, [cx, cy, cz]));
     for (let i = 0; i < spokes; i++) {
       const deg = (360 * i) / spokes;
-      const spoke = compileBox(
-        [width * 1.08, radius * 0.14, radius * 0.62],
-        [cx, cy, cz],
-        [deg, 0, 0],
+      appendGeometry(
+        rims,
+        compileBox([width * 0.96, radius * 0.11, radius * 0.58], [cx, cy, cz], [deg, 0, 0]),
       );
-      appendGeometry(combined, spoke);
     }
   };
   for (const side of [-1, 1]) {
@@ -359,7 +437,7 @@ function compileWheelSet(prim: Extract<PrimitiveSpec, { kind: "wheel_set" }>): R
     buildWheel(prim.frontRadius, prim.frontWidth, side * prim.trackHalfWidth, fy, prim.frontZ);
     buildWheel(prim.rearRadius, prim.rearWidth, side * prim.trackHalfWidth, ry, prim.rearZ);
   }
-  return combined;
+  return { tires, rims };
 }
 
 function compileExtrude(prim: Extract<PrimitiveSpec, { kind: "extrude" }>): RawGeometry {
@@ -454,17 +532,26 @@ export function buildGlbFromMeshSpec(
     throw new Error("DiecastMeshSpec has no parts.");
   }
 
-  const rawParts: Array<{ part: MeshPartSpec; geom: RawGeometry }> = [];
+  const wheelSet =
+    spec.parts.flatMap((p) => p.primitives).find((pr): pr is WheelSetSpec => pr.kind === "wheel_set") ?? null;
+
+  const rawParts: Array<{ nodeName: string; recolorable: boolean; material: MeshMaterialSpec; geom: RawGeometry }> = [];
+  const manifestParts: Array<{ name: string; recolorable: boolean }> = [];
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
 
   for (const part of spec.parts) {
     const geom: RawGeometry = { positions: [], indices: [] };
+    const rimGeom: RawGeometry = { positions: [], indices: [] };
+    const isBody = part.name.toLowerCase() === "body";
+
     for (const prim of part.primitives) {
       if (prim.kind === "loft") {
-        appendGeometry(geom, compileLoft(prim.stations, prim.subdivisions, prim.radialSegments));
+        appendGeometry(geom, compileLoft(prim.stations, prim.subdivisions, prim.radialSegments, isBody ? wheelSet : null));
       } else if (prim.kind === "wheel_set") {
-        appendGeometry(geom, compileWheelSet(prim));
+        const compiledWheels = compileWheelSet(prim);
+        appendGeometry(geom, compiledWheels.tires);
+        appendGeometry(rimGeom, compiledWheels.rims);
       } else if (prim.kind === "extrude") {
         appendGeometry(geom, compileExtrude(prim));
       } else if (prim.kind === "box") {
@@ -472,7 +559,7 @@ export function buildGlbFromMeshSpec(
       } else if (prim.kind === "cylinder") {
         appendGeometry(
           geom,
-          compileCylinder(prim.radius, prim.height, prim.axis, prim.sections, prim.offset, prim.mirrorX),
+          compileCylinder(prim.radius, prim.height, prim.axis, prim.sections, prim.offset, prim.rotationDeg, prim.mirrorX),
         );
       } else if (prim.kind === "raw_mesh") {
         const positions = prim.vertices.flat();
@@ -486,16 +573,26 @@ export function buildGlbFromMeshSpec(
     if (geom.indices.length === 0) {
       throw new Error(`Part '${part.name}' compiled to zero faces.`);
     }
-    for (let i = 0; i < geom.positions.length; i += 3) {
-      const x = geom.positions[i], y = geom.positions[i + 1], z = geom.positions[i + 2];
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
-        throw new Error(`Part '${part.name}' contains non-finite coordinates.`);
+    const pushPart = (nodeName: string, material: MeshMaterialSpec, g: RawGeometry) => {
+      for (let i = 0; i < g.positions.length; i += 3) {
+        const x = g.positions[i], y = g.positions[i + 1], z = g.positions[i + 2];
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+          throw new Error(`Part '${nodeName}' contains non-finite coordinates.`);
+        }
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
       }
-      if (x < minX) minX = x; if (x > maxX) maxX = x;
-      if (y < minY) minY = y; if (y > maxY) maxY = y;
-      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+      rawParts.push({ nodeName, recolorable: part.recolorable, material, geom: g });
+    };
+
+    if (rimGeom.indices.length > 0) {
+      pushPart(part.name, { baseColorHex: "#16181c", metallic: 0.05, roughness: 0.86, opacity: 1 }, geom);
+      pushPart(`${part.name}_rim`, { baseColorHex: "#dfe4e9", metallic: 0.94, roughness: 0.16, opacity: 1 }, rimGeom);
+    } else {
+      pushPart(part.name, part.material, geom);
     }
-    rawParts.push({ part, geom });
+    manifestParts.push({ name: part.name, recolorable: part.recolorable });
   }
 
   const cx = (minX + maxX) / 2;
@@ -527,7 +624,7 @@ export function buildGlbFromMeshSpec(
   };
 
   for (let i = 0; i < rawParts.length; i++) {
-    const { part, geom } = rawParts[i];
+    const { nodeName, material: partMat, geom } = rawParts[i];
     const scaled: RawGeometry = {
       positions: transformPositions(geom.positions, (x, y, z) => [
         (x - cx) * 0.001,
@@ -576,19 +673,19 @@ export function buildGlbFromMeshSpec(
       type: "SCALAR",
     });
 
-    const matOpacity = part.material.opacity ?? 1.0;
+    const matOpacity = partMat.opacity ?? 1.0;
     materials.push({
-      name: part.name,
+      name: nodeName,
       pbrMetallicRoughness: {
-        baseColorFactor: hexToRgbaFactor(part.material.baseColorHex, matOpacity),
-        metallicFactor: part.material.metallic ?? 0.4,
-        roughnessFactor: part.material.roughness ?? 0.4,
+        baseColorFactor: hexToRgbaFactor(partMat.baseColorHex, matOpacity),
+        metallicFactor: partMat.metallic ?? 0.4,
+        roughnessFactor: partMat.roughness ?? 0.4,
       },
       alphaMode: matOpacity < 0.99 ? "BLEND" : "OPAQUE",
     });
 
     meshes.push({
-      name: part.name,
+      name: nodeName,
       primitives: [
         {
           attributes: { POSITION: posAcc, NORMAL: normAcc },
@@ -597,7 +694,7 @@ export function buildGlbFromMeshSpec(
         },
       ],
     });
-    nodes.push({ name: part.name, mesh: i });
+    nodes.push({ name: nodeName, mesh: i });
   }
 
   const gltfJson = JSON.stringify({
@@ -650,7 +747,7 @@ export function buildGlbFromMeshSpec(
       width: Math.round((maxX - minX) * 100) / 100,
       height: Math.round((maxY - minY) * 100) / 100,
     },
-    parts: rawParts.map(({ part }) => ({ name: part.name, recolorable: part.recolorable })),
+    parts: manifestParts,
     glbPath: "model.glb",
     sourcePhotoCount,
     createdAt: new Date().toISOString(),
