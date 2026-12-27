@@ -1,6 +1,12 @@
 import { GoogleGenAI, Type, type Part } from "@google/genai";
+import { normalizeProviderId } from "@/lib/aiSettings";
 import { getGeminiApiKey, getGeminiModel } from "@/lib/env";
 import type { UploadedPhotoInput, ProviderOverride } from "@/lib/gemini";
+import {
+  callOpenAICompatibleChat,
+  extractJsonPayload,
+  resolveOpenAICompatEndpoint,
+} from "@/lib/providerClient";
 import { sanitizeBuilderCodeSafety, type ThreeCarMetadata } from "@/lib/threeFramework";
 
 export type { ThreeCarMetadata };
@@ -106,15 +112,6 @@ const THREE_CODEGEN_RESPONSE_SCHEMA = {
   required: ["name", "casting", "modelNumber", "dimensionsMm", "parts", "builderCode"],
 };
 
-function stripJsonFences(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("```")) return trimmed;
-  const lines = trimmed.split(/\r?\n/);
-  if (lines[0]?.startsWith("```")) lines.shift();
-  if (lines[lines.length - 1]?.trim() === "```") lines.pop();
-  return lines.join("\n").trim();
-}
-
 export function stripJsFences(code: string): string {
   const trimmed = code.trim();
   if (!trimmed.startsWith("```")) return trimmed;
@@ -125,7 +122,7 @@ export function stripJsFences(code: string): string {
 }
 
 function parseGenerationJson(raw: string): { metadata: ThreeCarMetadata; builderCode: string } {
-  const parsed = JSON.parse(stripJsonFences(raw)) as {
+  const parsed = JSON.parse(extractJsonPayload(raw)) as {
     name?: string;
     casting?: string;
     modelNumber?: string;
@@ -234,44 +231,6 @@ async function callGeminiWithThinking(
   throw lastErr instanceof Error ? lastErr : new Error("Gemini Three.js code-gen failed across candidate models.");
 }
 
-async function callOpenAICompatCode(opts: {
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  promptText: string;
-  photos: LabeledPhotoInput[];
-}): Promise<string> {
-  const content: Array<Record<string, unknown>> = [{ type: "text", text: opts.promptText }];
-  for (const p of opts.photos) {
-    content.push({
-      type: "text",
-      text: p.isOnlineRef ? "Online casting ref (shape/angles only):" : "User photo (authoritative colors & badges):",
-    });
-    content.push({
-      type: "image_url",
-      image_url: { url: `data:${p.mimeType};base64,${Buffer.from(p.bytes).toString("base64")}` },
-    });
-  }
-  const res = await fetch(`${opts.baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${opts.apiKey}` },
-    body: JSON.stringify({
-      model: opts.model,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: THREE_CODEGEN_SYSTEM_PROMPT },
-        { role: "user", content },
-      ],
-    }),
-    signal: AbortSignal.timeout(90_000),
-  });
-  if (!res.ok) throw new Error(`Provider HTTP ${res.status}`);
-  const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  const text = data.choices?.[0]?.message?.content;
-  if (!text) throw new Error("Provider returned empty response.");
-  return text;
-}
-
 async function callAnthropicCode(opts: {
   apiKey: string;
   model: string;
@@ -330,7 +289,7 @@ export async function generateThreeCarBuilder(
   },
   override?: ProviderOverride,
 ): Promise<ThreeCarGenerationResult> {
-  const provider = (override?.provider || "gemini").toLowerCase();
+  const provider = normalizeProviderId(override?.provider);
   const cleanBaseInstructions =
     input.buildMode === "clean_base"
       ? `\nCLEAN BASE CASTING MODE ACTIVE:
@@ -354,19 +313,7 @@ export async function generateThreeCarBuilder(
   let rawText: string;
   let modelUsed = override?.model?.trim() || "";
 
-  if (provider === "openai" || provider === "chatgpt" || provider === "xai" || provider === "grok") {
-    const apiKey = override?.apiKey?.trim();
-    if (!apiKey) throw new Error(`API key required for provider '${provider}'.`);
-    const isXai = provider === "xai" || provider === "grok";
-    modelUsed = modelUsed || (isXai ? "grok-4" : "gpt-4.1");
-    rawText = await callOpenAICompatCode({
-      baseUrl: isXai ? "https://api.x.ai/v1" : "https://api.openai.com/v1",
-      apiKey,
-      model: modelUsed,
-      promptText: basePrompt,
-      photos: input.photos,
-    });
-  } else if (provider === "anthropic" || provider === "claude") {
+  if (provider === "anthropic") {
     const apiKey = override?.apiKey?.trim();
     if (!apiKey) throw new Error("API key required for provider 'anthropic'.");
     modelUsed = modelUsed || "claude-sonnet-4-20250514";
@@ -376,7 +323,7 @@ export async function generateThreeCarBuilder(
       promptText: basePrompt,
       photos: input.photos,
     });
-  } else {
+  } else if (provider === "gemini") {
     const apiKey = override?.apiKey?.trim() || getGeminiApiKey();
     if (!apiKey) throw new Error("API key is not configured for Gemini.");
     const res = await callGeminiWithThinking(
@@ -388,6 +335,22 @@ export async function generateThreeCarBuilder(
     );
     rawText = res.text;
     modelUsed = res.modelUsed;
+  } else {
+    const endpoint = resolveOpenAICompatEndpoint(provider, override?.baseUrl);
+    const apiKey = override?.apiKey?.trim() || "";
+    if (!apiKey && provider !== "custom") {
+      throw new Error(`API key required for provider '${provider}'.`);
+    }
+    modelUsed = modelUsed || endpoint.defaultModel;
+    rawText = await callOpenAICompatibleChat({
+      baseUrl: endpoint.baseUrl,
+      apiKey,
+      model: modelUsed,
+      systemPrompt: `${THREE_CODEGEN_SYSTEM_PROMPT}\nRespond ONLY with valid JSON.`,
+      userText: basePrompt,
+      photos: input.photos,
+      preferJsonObject: provider === "openai" || provider === "xai" || provider === "github",
+    });
   }
 
   const parsed = parseGenerationJson(rawText);

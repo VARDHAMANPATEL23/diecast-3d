@@ -90,6 +90,11 @@ def test_create_provider_instantiates_all_supported_vendors() -> None:
     assert isinstance(a, AnthropicProvider)
     assert a.provider_name == "anthropic"
 
+    for extra in ("github", "openrouter", "nvidia", "groq", "mistral"):
+        p = create_provider(extra, api_key="tok-123456")
+        assert isinstance(p, OpenAICompatProvider)
+        assert p.provider_name == extra
+
     with pytest.raises(GeminiError):
         create_provider("unknown-vendor", api_key="k")
 

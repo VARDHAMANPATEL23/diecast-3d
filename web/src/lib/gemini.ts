@@ -1,7 +1,9 @@
 import { GoogleGenAI, Type, type Part } from "@google/genai";
+import { normalizeProviderId } from "@/lib/aiSettings";
 import { getGeminiApiKey, getGeminiModel } from "@/lib/env";
 import type { ImageMimeType } from "@/lib/imageValidation";
 import type { DiecastMeshSpec } from "@/lib/meshBuilder";
+import { callOpenAICompatibleChat, resolveOpenAICompatEndpoint } from "@/lib/providerClient";
 
 export interface OcrExtractionResult {
   candidateLines: string[];
@@ -18,6 +20,7 @@ export interface ProviderOverride {
   provider?: string;
   model?: string;
   apiKey?: string;
+  baseUrl?: string;
 }
 
 const OCR_SYSTEM_PROMPT = `You read Hot Wheels / diecast car packaging cards and loose diecast cars.
@@ -160,46 +163,6 @@ function stripJsonFences(raw: string): string {
   return trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
 }
 
-async function callOpenAICompatible(opts: {
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  systemPrompt: string;
-  userText: string;
-  photos: UploadedPhotoInput[];
-}): Promise<string> {
-  const content: Array<Record<string, unknown>> = [
-    { type: "text", text: opts.userText },
-    ...opts.photos.map((p) => ({
-      type: "image_url",
-      image_url: { url: `data:${p.mimeType};base64,${Buffer.from(p.bytes).toString("base64")}` },
-    })),
-  ];
-  const res = await fetch(`${opts.baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${opts.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: opts.model,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: `${opts.systemPrompt}\nRespond ONLY with valid JSON.` },
-        { role: "user", content },
-      ],
-    }),
-    signal: AbortSignal.timeout(90_000),
-  });
-  if (!res.ok) {
-    throw new Error(`Provider HTTP ${res.status}`);
-  }
-  const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  const text = data.choices?.[0]?.message?.content;
-  if (!text) throw new Error("Provider returned an empty response.");
-  return stripJsonFences(text);
-}
-
 async function callAnthropic(opts: {
   apiKey: string;
   model: string;
@@ -290,23 +253,12 @@ export async function extractCarFromPhoto(
     };
   }
 
-  const provider = (override?.provider || "gemini").toLowerCase();
+  const provider = normalizeProviderId(override?.provider);
   const prompt =
     "Read the diecast packaging or car photo and return JSON with candidateLines (string[]), detectedName (string|null), and detectedModelNumber (string|null).";
 
   let rawText: string;
-  if (provider === "openai" || provider === "xai") {
-    const apiKey = override?.apiKey?.trim();
-    if (!apiKey) throw new Error(`API key required for provider '${provider}'.`);
-    rawText = await callOpenAICompatible({
-      baseUrl: provider === "xai" ? "https://api.x.ai/v1" : "https://api.openai.com/v1",
-      apiKey,
-      model: override?.model?.trim() || (provider === "xai" ? "grok-2-vision-1212" : "gpt-4.1"),
-      systemPrompt: OCR_SYSTEM_PROMPT,
-      userText: prompt,
-      photos: [{ bytes, mimeType }],
-    });
-  } else if (provider === "anthropic") {
+  if (provider === "anthropic") {
     const apiKey = override?.apiKey?.trim();
     if (!apiKey) throw new Error("API key required for provider 'anthropic'.");
     rawText = await callAnthropic({
@@ -316,7 +268,7 @@ export async function extractCarFromPhoto(
       userText: prompt,
       photos: [{ bytes, mimeType }],
     });
-  } else {
+  } else if (provider === "gemini") {
     const ai = createClient(override?.apiKey);
     rawText = await generateWithFallback(
       ai,
@@ -336,6 +288,21 @@ export async function extractCarFromPhoto(
       },
       override?.model,
     );
+  } else {
+    const endpoint = resolveOpenAICompatEndpoint(provider, override?.baseUrl);
+    const apiKey = override?.apiKey?.trim() || "";
+    if (!apiKey && provider !== "custom") {
+      throw new Error(`API key required for provider '${provider}'.`);
+    }
+    rawText = await callOpenAICompatibleChat({
+      baseUrl: endpoint.baseUrl,
+      apiKey,
+      model: override?.model?.trim() || endpoint.defaultModel,
+      systemPrompt: `${OCR_SYSTEM_PROMPT}\nRespond ONLY with valid JSON.`,
+      userText: prompt,
+      photos: [{ bytes, mimeType }],
+      preferJsonObject: provider === "openai" || provider === "xai" || provider === "github",
+    });
   }
 
   const parsed = JSON.parse(rawText) as OcrExtractionResult;
@@ -422,20 +389,7 @@ Model/Product Number: ${input.modelNumber || "Unknown"}
 Photos attached: ${photos.length}
 Return valid JSON matching: name, casting, modelNumber, dimensionsMm {length,width,height}, parts [{name,recolorable,material:{baseColorHex,metallic,roughness,opacity},primitives:[...]}].`;
 
-  const provider = (override?.provider || "gemini").toLowerCase();
-  if (provider === "openai" || provider === "xai") {
-    const apiKey = override?.apiKey?.trim();
-    if (!apiKey) throw new Error(`API key required for provider '${provider}'.`);
-    const text = await callOpenAICompatible({
-      baseUrl: provider === "xai" ? "https://api.x.ai/v1" : "https://api.openai.com/v1",
-      apiKey,
-      model: override?.model?.trim() || (provider === "xai" ? "grok-2-vision-1212" : "gpt-4.1"),
-      systemPrompt: MESH_SYSTEM_PROMPT,
-      userText: promptText,
-      photos,
-    });
-    return JSON.parse(text) as DiecastMeshSpec;
-  }
+  const provider = normalizeProviderId(override?.provider);
   if (provider === "anthropic") {
     const apiKey = override?.apiKey?.trim();
     if (!apiKey) throw new Error("API key required for provider 'anthropic'.");
@@ -448,18 +402,34 @@ Return valid JSON matching: name, casting, modelNumber, dimensionsMm {length,wid
     });
     return JSON.parse(text) as DiecastMeshSpec;
   }
-
-  const ai = createClient(override?.apiKey);
-  const contents: Array<string | Part> = [...photos.map(toInlinePart), promptText];
-  const text = await generateWithFallback(
-    ai,
-    contents,
-    {
-      systemInstruction: MESH_SYSTEM_PROMPT,
-      responseMimeType: "application/json",
-      responseJsonSchema: MESH_SPEC_RESPONSE_SCHEMA,
-    },
-    override?.model,
-  );
+  if (provider === "gemini") {
+    const ai = createClient(override?.apiKey);
+    const contents: Array<string | Part> = [...photos.map(toInlinePart), promptText];
+    const text = await generateWithFallback(
+      ai,
+      contents,
+      {
+        systemInstruction: MESH_SYSTEM_PROMPT,
+        responseMimeType: "application/json",
+        responseJsonSchema: MESH_SPEC_RESPONSE_SCHEMA,
+      },
+      override?.model,
+    );
+    return JSON.parse(text) as DiecastMeshSpec;
+  }
+  const endpoint = resolveOpenAICompatEndpoint(provider, override?.baseUrl);
+  const apiKey = override?.apiKey?.trim() || "";
+  if (!apiKey && provider !== "custom") {
+    throw new Error(`API key required for provider '${provider}'.`);
+  }
+  const text = await callOpenAICompatibleChat({
+    baseUrl: endpoint.baseUrl,
+    apiKey,
+    model: override?.model?.trim() || endpoint.defaultModel,
+    systemPrompt: `${MESH_SYSTEM_PROMPT}\nRespond ONLY with valid JSON.`,
+    userText: promptText,
+    photos,
+    preferJsonObject: provider === "openai" || provider === "xai" || provider === "github",
+  });
   return JSON.parse(text) as DiecastMeshSpec;
 }

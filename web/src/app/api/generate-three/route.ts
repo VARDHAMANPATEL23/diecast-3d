@@ -81,6 +81,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         provider: request.headers.get("x-ai-provider") || undefined,
         model: request.headers.get("x-ai-model") || undefined,
         apiKey: request.headers.get("x-ai-api-key") || undefined,
+        baseUrl: request.headers.get("x-ai-base-url") || undefined,
       },
     );
 
