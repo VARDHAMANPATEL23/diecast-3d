@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ColorPicker } from "@/components/ColorPicker";
 import { CarDetails } from "@/components/CarDetails";
+import { GarageModPanel } from "@/components/GarageModPanel";
+import { DEFAULT_GARAGE_MODS } from "@/lib/garageMods";
 import { Viewer } from "@/components/Viewer";
 import type { CarManifest } from "@/lib/library";
 
@@ -119,5 +121,30 @@ describe("Phase 4 UI components", () => {
     expect(screen.getByText(/81.75/)).toBeTruthy();
     const link = screen.getByRole("link", { name: /Hot Wheels Wiki/i });
     expect(link.getAttribute("href")).toContain("hotwheels.fandom.com");
+  });
+
+  it("GarageModPanel lets users switch livery presets, rim color, and export GLB", () => {
+    const onChange = vi.fn();
+    const onExportGlb = vi.fn();
+
+    render(
+      <GarageModPanel
+        mods={{ ...DEFAULT_GARAGE_MODS, liveryPreset: "kn_drift" }}
+        onChange={onChange}
+        onExportGlb={onExportGlb}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Clean OEM/i }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ liveryPreset: "clean" }));
+
+    fireEvent.click(screen.getByRole("button", { name: /Bronze JDM/i }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ rimColorHex: "#9e7748" }));
+
+    fireEvent.change(screen.getByLabelText(/Door \/ badge lettering/i), { target: { value: "MAXIMA" } });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ customDecalText: "MAXIMA" }));
+
+    fireEvent.click(screen.getByRole("button", { name: /Download modded \.glb/i }));
+    expect(onExportGlb).toHaveBeenCalledTimes(1);
   });
 });

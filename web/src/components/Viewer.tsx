@@ -4,8 +4,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { DEFAULT_FINISH_SETTINGS, type FinishSettings } from "@/components/ColorPicker";
+import {
+  DEFAULT_GARAGE_MODS,
+  buildGarageLiveryTexture,
+  ensureCarBoxUVs,
+  type GarageModState,
+} from "@/lib/garageMods";
 import type { ManifestPart } from "@/lib/library";
 
 export interface TestDisposeHooks {
@@ -20,9 +27,31 @@ interface ViewerProps {
   parts: ManifestPart[];
   selectedColors: Record<string, string>;
   finishSettings?: FinishSettings;
+  garageMods?: GarageModState;
+  exportNonce?: number;
   carName: string;
   compact?: boolean;
   _testDisposeHooks?: TestDisposeHooks;
+}
+
+function sampleBaseHexFromMap(tex: THREE.Texture | null): string | null {
+  if (!tex || typeof document === "undefined") return null;
+  try {
+    const img = tex.image as HTMLImageElement | HTMLCanvasElement | undefined;
+    if (!img) return null;
+    const c = document.createElement("canvas");
+    c.width = 8;
+    c.height = 8;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    g.drawImage(img as CanvasImageSource, 0, 0, 8, 8);
+    // Sample side/bottom corner pixel away from central roof/decal graphics
+    const px = g.getImageData(1, 4, 1, 1).data;
+    const toHex = (n: number) => n.toString(16).padStart(2, "0");
+    return `#${toHex(px[0])}${toHex(px[1])}${toHex(px[2])}`;
+  } catch {
+    return null;
+  }
 }
 
 export function Viewer({
@@ -30,6 +59,8 @@ export function Viewer({
   parts,
   selectedColors,
   finishSettings = DEFAULT_FINISH_SETTINGS,
+  garageMods = DEFAULT_GARAGE_MODS,
+  exportNonce = 0,
   carName,
   compact = false,
   _testDisposeHooks,
@@ -40,6 +71,8 @@ export function Viewer({
   const defaultCamPosRef = useRef<THREE.Vector3>(new THREE.Vector3(0.08, 0.05, 0.1));
   const defaultTargetRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 0.01, 0));
   const modelRootRef = useRef<THREE.Object3D | null>(null);
+  const garageTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const [loadedSticker, setLoadedSticker] = useState<HTMLImageElement | null>(null);
   const hooksRef = useRef<TestDisposeHooks | undefined>(_testDisposeHooks);
   useEffect(() => {
     hooksRef.current = _testDisposeHooks;
@@ -50,15 +83,68 @@ export function Viewer({
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!garageMods.customStickerDataUrl) {
+      queueMicrotask(() => setLoadedSticker(null));
+      return;
+    }
+    const img = new Image();
+    img.onload = () => setLoadedSticker(img);
+    img.src = garageMods.customStickerDataUrl;
+  }, [garageMods.customStickerDataUrl]);
+
   const applyMaterials = useCallback(
     (
       root: THREE.Object3D | null,
       colors: Record<string, string>,
       partList: ManifestPart[],
       finish: FinishSettings,
+      mods: GarageModState,
+      stickerImg: HTMLImageElement | null,
     ) => {
       if (!root) return;
       const recolorableNames = new Set(partList.filter((p) => p.recolorable).map((p) => p.name));
+
+      if (garageTexRef.current) {
+        garageTexRef.current.dispose();
+        garageTexRef.current = null;
+      }
+
+      // Compute active base body hex for Garage livery overlay
+      let sampledBodyHex = "#242830";
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && (obj.userData?.partName === "body" || obj.parent?.name === "body" || obj.name === "body")) {
+          const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            const origMap = (mat.userData.originalMap as THREE.Texture | undefined) ?? mat.map;
+            const s = sampleBaseHexFromMap(origMap);
+            if (s) sampledBodyHex = s;
+            else if (mat.userData.originalColor instanceof THREE.Color) {
+              sampledBodyHex = `#${mat.userData.originalColor.getHexString()}`;
+            } else {
+              sampledBodyHex = `#${mat.color.getHexString()}`;
+            }
+          }
+        }
+      });
+      const activeBodyHex = colors.body || sampledBodyHex;
+      const customTex = buildGarageLiveryTexture(mods, activeBodyHex, stickerImg);
+      garageTexRef.current = customTex;
+
+      // Apply Stance & Ride Height offsets cleanly on top-level part groups
+      for (const topChild of root.children) {
+        const grp = topChild.name === "diecast_root" ? null : topChild;
+        const targets = grp ? [grp] : topChild.children;
+        for (const t of targets) {
+          if (t.userData.origPosY === undefined) t.userData.origPosY = t.position.y;
+          if (t.userData.origScaleX === undefined) t.userData.origScaleX = t.scale.x;
+          if (/^wheels/i.test(t.name)) {
+            t.scale.x = (t.userData.origScaleX as number) * mods.wheelTrackScale;
+          } else {
+            t.position.y = (t.userData.origPosY as number) + mods.rideHeightMm * 0.001;
+          }
+        }
+      }
 
       root.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh)) return;
@@ -132,7 +218,17 @@ export function Viewer({
           if (matchedName) {
             const hex = colors[matchedName];
             const origMap = (mat.userData.originalMap as THREE.Texture | null) ?? null;
-            if (hex) {
+
+            if (matchedName === "body" && mods.liveryPreset === "clean") {
+              mat.map = null;
+              mat.color.set(hex || activeBodyHex);
+            } else if (matchedName === "body" && customTex) {
+              if (!origMap) {
+                ensureCarBoxUVs(obj.geometry);
+              }
+              mat.map = customTex;
+              mat.color.set("#ffffff");
+            } else if (hex) {
               mat.color.set(hex);
               // Allow dark basecoats (e.g. matte black castings) to actually show vibrant swatch repaints
               if (origMap && mat.userData.isDarkMap === undefined) {
@@ -174,6 +270,29 @@ export function Viewer({
               mat.clearcoat = finish.clearcoat;
               mat.clearcoatRoughness = Math.max(0.05, finish.roughness ?? 0.12);
             }
+          } else {
+            // Wheel rim customization inside wheels / wheels_rim / wheels_lip groups
+            let isWheelNode = false;
+            let cur: THREE.Object3D | null = obj;
+            while (cur) {
+              if (/^wheels/i.test(cur.name)) {
+                isWheelNode = true;
+                break;
+              }
+              cur = cur.parent;
+            }
+            if (isWheelNode) {
+              const origCol = mat.userData.originalColor as THREE.Color;
+              const origRough = (mat.userData.originalRoughness as number) ?? 0.5;
+              const hsl = { h: 0, s: 0, l: 0 };
+              origCol.getHSL(hsl);
+              const looksLikeTire = origRough >= 0.72 && hsl.l < 0.22;
+              if (!looksLikeTire && mods.rimColorHex) {
+                mat.color.set(mods.rimColorHex);
+              } else {
+                mat.color.copy(origCol);
+              }
+            }
           }
           mat.needsUpdate = true;
         }
@@ -183,8 +302,28 @@ export function Viewer({
   );
 
   useEffect(() => {
-    applyMaterials(modelRootRef.current, selectedColors, parts, finishSettings);
-  }, [applyMaterials, selectedColors, parts, finishSettings]);
+    applyMaterials(modelRootRef.current, selectedColors, parts, finishSettings, garageMods, loadedSticker);
+  }, [applyMaterials, selectedColors, parts, finishSettings, garageMods, loadedSticker]);
+
+  useEffect(() => {
+    if (!exportNonce || !modelRootRef.current) return;
+    const exporter = new GLTFExporter();
+    exporter.parse(
+      modelRootRef.current,
+      (res) => {
+        if (!(res instanceof ArrayBuffer)) return;
+        const blob = new Blob([res], { type: "model/gltf-binary" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${carName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-modded.glb`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      },
+      () => {},
+      { binary: true, onlyVisible: true },
+    );
+  }, [exportNonce, carName]);
 
   const handleResetView = () => {
     if (!cameraRef.current || !controlsRef.current) return;
@@ -295,7 +434,7 @@ export function Viewer({
           controls?.target.copy(defaultTargetRef.current);
           controls?.update();
 
-          applyMaterials(gltf.scene, selectedColors, parts, finishSettings);
+          applyMaterials(gltf.scene, selectedColors, parts, finishSettings, garageMods, loadedSticker);
           setStatus("ready");
         },
         undefined,
@@ -363,6 +502,10 @@ export function Viewer({
       roomEnv?.dispose();
       renderer?.dispose();
       hooksRef.current?.onRendererDispose?.();
+      if (garageTexRef.current) {
+        garageTexRef.current.dispose();
+        garageTexRef.current = null;
+      }
       modelRootRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

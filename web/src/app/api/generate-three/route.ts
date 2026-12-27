@@ -5,7 +5,7 @@ import {
   generateThreeCarBuilder,
   type LabeledPhotoInput,
 } from "@/lib/threeCodeGen";
-import { fetchWikiReferencePhotos } from "@/lib/wiki";
+import { fetchWikiReferencePhotos, lookupVehicleDimensionsHint } from "@/lib/wiki";
 
 export async function POST(request: Request): Promise<NextResponse> {
   try {
@@ -13,6 +13,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     let name = "";
     let modelNumber = "";
     let rawSlug = "";
+    let buildMode: "edition_livery" | "clean_base" = "edition_livery";
     let priorError = "";
     let priorCode = "";
     const photos: LabeledPhotoInput[] = [];
@@ -23,6 +24,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       name = String(form.get("name") || "").trim();
       modelNumber = String(form.get("modelNumber") || "").trim();
       rawSlug = String(form.get("slug") || "").trim();
+      buildMode = String(form.get("buildMode") || "") === "clean_base" ? "clean_base" : "edition_livery";
       priorError = String(form.get("priorError") || "").trim();
       priorCode = String(form.get("priorCode") || "").trim();
       for (const entry of form.getAll("photos")) {
@@ -37,6 +39,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       name = typeof body.name === "string" ? body.name.trim() : "";
       modelNumber = typeof body.modelNumber === "string" ? body.modelNumber.trim() : "";
       rawSlug = typeof body.slug === "string" ? body.slug.trim() : "";
+      buildMode = body.buildMode === "clean_base" ? "clean_base" : "edition_livery";
       priorError = typeof body.priorError === "string" ? body.priorError.trim() : "";
       priorCode = typeof body.priorCode === "string" ? body.priorCode.trim() : "";
     }
@@ -54,11 +57,14 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const queryText = [name, modelNumber].filter(Boolean).join(" ").trim();
-    if (queryText.length >= 2) {
-      const refs = await fetchWikiReferencePhotos(queryText, 3);
-      for (const ref of refs) {
-        photos.push({ ...ref, isOnlineRef: true });
-      }
+    const [refs, dimensionsHint] = queryText.length >= 2
+      ? await Promise.all([
+          fetchWikiReferencePhotos(queryText, 3),
+          lookupVehicleDimensionsHint(name || queryText),
+        ])
+      : [[], null];
+    for (const ref of refs) {
+      photos.push({ ...ref, isOnlineRef: true });
     }
 
     const result = await generateThreeCarBuilder(
@@ -66,6 +72,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         name: name || undefined,
         modelNumber: modelNumber || undefined,
         photos,
+        buildMode,
+        dimensionsHint: dimensionsHint || undefined,
         priorError: priorError || undefined,
         priorCode: priorCode || undefined,
       },

@@ -13,6 +13,8 @@ import {
   DEFAULT_FINISH_SETTINGS,
   type FinishSettings,
 } from "@/components/ColorPicker";
+import { GarageModPanel } from "@/components/GarageModPanel";
+import { DEFAULT_GARAGE_MODS, type GarageModState } from "@/lib/garageMods";
 
 const Viewer = dynamic(() => import("@/components/Viewer").then((m) => m.Viewer), {
   ssr: false,
@@ -43,6 +45,8 @@ export function CarWorkspace({
   const [wikiError, setWikiError] = useState<string | null>(initialWikiError);
   const [selectedColors, setSelectedColors] = useState<Record<string, string>>({});
   const [finishSettings, setFinishSettings] = useState<FinishSettings>(DEFAULT_FINISH_SETTINGS);
+  const [garageMods, setGarageMods] = useState<GarageModState>(DEFAULT_GARAGE_MODS);
+  const [exportNonce, setExportNonce] = useState(0);
 
   const displayName = manifest?.name || wiki?.name || titleQuery || slug.replace(/-/g, " ");
   const glbUrl = manifest
@@ -94,22 +98,31 @@ export function CarWorkspace({
               parts={manifest?.parts ?? []}
               selectedColors={selectedColors}
               finishSettings={finishSettings}
+              garageMods={garageMods}
+              exportNonce={exportNonce}
               carName={displayName}
             />
             {manifest ? (
-              <ColorPicker
-                parts={manifest.parts}
-                selectedColors={selectedColors}
-                finishSettings={finishSettings}
-                onColorChange={(part, hex) =>
-                  setSelectedColors((prev) => ({ ...prev, [part]: hex }))
-                }
-                onFinishChange={setFinishSettings}
-                onReset={() => {
-                  setSelectedColors({});
-                  setFinishSettings(DEFAULT_FINISH_SETTINGS);
-                }}
-              />
+              <>
+                <ColorPicker
+                  parts={manifest.parts}
+                  selectedColors={selectedColors}
+                  finishSettings={finishSettings}
+                  onColorChange={(part, hex) =>
+                    setSelectedColors((prev) => ({ ...prev, [part]: hex }))
+                  }
+                  onFinishChange={setFinishSettings}
+                  onReset={() => {
+                    setSelectedColors({});
+                    setFinishSettings(DEFAULT_FINISH_SETTINGS);
+                  }}
+                />
+                <GarageModPanel
+                  mods={garageMods}
+                  onChange={setGarageMods}
+                  onExportGlb={() => setExportNonce((n) => n + 1)}
+                />
+              </>
             ) : null}
           </div>
 

@@ -279,6 +279,67 @@ async function fetchBingImageUrls(query: string): Promise<string[]> {
   }
 }
 
+/**
+ * Look up real-world automobile exterior dimensions via Wikipedia and convert to 1:64 diecast mm
+ * so the 3D builder can ground proportions on authentic OEM length/width/height/wheelbase.
+ */
+export async function lookupVehicleDimensionsHint(query: string): Promise<string | null> {
+  const clean = query
+    .replace(/\b(hot\s*wheels|drift\s*car|supertruck|edition|anniversary|diecast|1:64)\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (clean.length < 3 || isTestEnvironment()) return null;
+  try {
+    const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(clean)}&srlimit=2&format=json`;
+    const sRes = await fetch(searchUrl, {
+      headers: { "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!sRes.ok) return null;
+    const sData = (await sRes.json()) as { query?: { search?: Array<{ title?: string }> } };
+    const title = sData.query?.search?.[0]?.title;
+    if (!title) return null;
+
+    const revUrl = `https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=${encodeURIComponent(title)}&format=json`;
+    const rRes = await fetch(revUrl, {
+      headers: { "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!rRes.ok) return null;
+    const rData = (await rRes.json()) as {
+      query?: { pages?: Record<string, { revisions?: Array<{ slots?: { main?: { "*"?: string } } }> }> };
+    };
+    const rawText = Object.values(rData.query?.pages ?? {})[0]?.revisions?.[0]?.slots?.main?.["*"] || "";
+    if (!rawText) return null;
+
+    const extractMm = (field: string): number | null => {
+      const m = rawText.match(new RegExp(`\\|\\s*${field}\\s*=\\s*([^\\n]+)`, "i"));
+      if (!m) return null;
+      const val = m[1];
+      const mmMatch = val.match(/(\d{3,4}(?:,\d{3})?)\s*mm/i);
+      if (mmMatch) return parseInt(mmMatch[1].replace(/,/g, ""), 10);
+      const inMatch = val.match(/(\d{2,3}(?:\.\d+)?)\s*in/i);
+      if (inMatch) return Math.round(parseFloat(inMatch[1]) * 25.4);
+      const cvtIn = val.match(/convert\|(\d+(?:\.\d+)?)\|in/i);
+      if (cvtIn) return Math.round(parseFloat(cvtIn[1]) * 25.4);
+      const cvtMm = val.match(/convert\|(\d+(?:\.\d+)?)\|mm/i);
+      if (cvtMm) return Math.round(parseFloat(cvtMm[1]));
+      return null;
+    };
+
+    const lenMm = extractMm("length");
+    const widMm = extractMm("width");
+    const hgtMm = extractMm("height");
+    const wbMm = extractMm("wheelbase");
+    if (!lenMm && !widMm && !hgtMm) return null;
+
+    const to164 = (v: number | null) => (v ? `${(v / 64).toFixed(1)}mm (real ${v}mm)` : "n/a");
+    return `Real vehicle '${title}' 1:64 scale targets: length=${to164(lenMm)}, width=${to164(widMm)}, height=${to164(hgtMm)}, wheelbase=${to164(wbMm)}. Add widebody/splitter margin only where visible in photos.`;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchWikiReferencePhotos(
   query: string,
   maxImages = 4,

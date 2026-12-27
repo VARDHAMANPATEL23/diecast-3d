@@ -25,6 +25,7 @@ export function CloudGenerator({
   const [name, setName] = useState(defaultName);
   const [modelNumber, setModelNumber] = useState(defaultModelNumber);
   const [mode, setMode] = useState<"spec" | "photos">("spec");
+  const [buildMode, setBuildMode] = useState<"edition_livery" | "clean_base">("edition_livery");
   const [files, setFiles] = useState<File[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +41,7 @@ export function CloudGenerator({
       if (name.trim()) form.append("name", name.trim());
       if (modelNumber.trim()) form.append("modelNumber", modelNumber.trim());
       if (defaultSlug.trim()) form.append("slug", defaultSlug.trim());
+      form.append("buildMode", buildMode);
       for (const f of files) {
         form.append("photos", f);
       }
@@ -118,6 +120,7 @@ export function CloudGenerator({
         if (name.trim()) repairForm.append("name", name.trim());
         if (modelNumber.trim()) repairForm.append("modelNumber", modelNumber.trim());
         repairForm.append("slug", genData.slug);
+        repairForm.append("buildMode", buildMode);
         repairForm.append("priorError", compileErr instanceof Error ? compileErr.message : String(compileErr));
         repairForm.append("priorCode", codeToCompile);
         for (const f of files) repairForm.append("photos", f);
@@ -248,6 +251,26 @@ export function CloudGenerator({
           ) : null}
         </div>
       ) : null}
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[14px] text-[var(--muted)]">Casting &amp; livery mode</span>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setBuildMode("edition_livery")}
+            className={`px-3 py-2 text-left text-[13px] font-medium ${buildMode === "edition_livery" ? "ui-btn" : "ui-btn-ghost"}`}
+          >
+            Edition decals
+          </button>
+          <button
+            type="button"
+            onClick={() => setBuildMode("clean_base")}
+            className={`px-3 py-2 text-left text-[13px] font-medium ${buildMode === "clean_base" ? "ui-btn" : "ui-btn-ghost"}`}
+          >
+            Clean base (mod in Garage)
+          </button>
+        </div>
+      </div>
 
       <AiProviderSettingsPanel />
 

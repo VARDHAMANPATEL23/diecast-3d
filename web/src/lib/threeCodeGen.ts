@@ -168,15 +168,16 @@ export interface LabeledPhotoInput extends UploadedPhotoInput {
   isOnlineRef?: boolean;
 }
 
-const GEMINI_REASONING_CANDIDATES = ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-4-helium"];
+const GEMINI_REASONING_CANDIDATES = ["gemini-2.5-flash"];
 
 async function callGeminiWithThinking(
   apiKey: string,
   preferredModel: string | undefined,
   promptText: string,
   photos: LabeledPhotoInput[],
+  thinkingBudget = 6144,
 ): Promise<{ text: string; modelUsed: string }> {
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 90_000 } });
+  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 120_000 } });
   const preferred = preferredModel?.trim() || getGeminiModel();
   const candidates = [preferred, ...GEMINI_REASONING_CANDIDATES.filter((m) => m !== preferred)];
   const contents: Array<string | Part> = [];
@@ -197,28 +198,37 @@ async function callGeminiWithThinking(
 
   let lastErr: unknown;
   for (const model of candidates) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-        config: {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const config: Record<string, unknown> = {
           systemInstruction: THREE_CODEGEN_SYSTEM_PROMPT,
           responseMimeType: "application/json",
           responseJsonSchema: THREE_CODEGEN_RESPONSE_SCHEMA,
-          thinkingConfig: { thinkingBudget: 16384 },
-        },
-      });
-      if (response.text) {
-        return { text: response.text, modelUsed: model };
+        };
+        if (thinkingBudget >= 0) {
+          config.thinkingConfig = { thinkingBudget };
+        }
+        const response = await ai.models.generateContent({
+          model,
+          contents,
+          config,
+        });
+        if (response.text) {
+          return { text: response.text, modelUsed: model };
+        }
+        lastErr = new Error(`Gemini returned empty response (${model}).`);
+      } catch (err) {
+        lastErr = err;
+        const msg = String(err);
+        if (/503|429|UNAVAILABLE|AbortError|timed out/i.test(msg) && attempt < 3) {
+          await new Promise((r) => setTimeout(r, 2500 * (attempt + 1)));
+          continue;
+        }
+        if (/503|504|429|404|UNAVAILABLE|DEADLINE_EXCEEDED/i.test(msg)) {
+          break;
+        }
+        throw err;
       }
-      lastErr = new Error(`Gemini returned empty response (${model}).`);
-    } catch (err) {
-      lastErr = err;
-      const msg = String(err);
-      if (/503|504|429|404|UNAVAILABLE|DEADLINE_EXCEEDED/i.test(msg)) {
-        continue;
-      }
-      throw err;
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error("Gemini Three.js code-gen failed across candidate models.");
@@ -312,21 +322,34 @@ export async function generateThreeCarBuilder(
     name?: string;
     modelNumber?: string;
     photos: LabeledPhotoInput[];
+    buildMode?: "edition_livery" | "clean_base";
+    dimensionsHint?: string;
+    thinkingBudget?: number;
     priorError?: string;
     priorCode?: string;
   },
   override?: ProviderOverride,
 ): Promise<ThreeCarGenerationResult> {
   const provider = (override?.provider || "gemini").toLowerCase();
+  const cleanBaseInstructions =
+    input.buildMode === "clean_base"
+      ? `\nCLEAN BASE CASTING MODE ACTIVE:
+- Focus 100% on authentic 3D body casting geometry, stepped cab/wagon/hatch greenhouse, wheel-arch flares, open hood cutouts + exposed inline/flat/V engine bay details, front grille slats, quad headlights, chrome wide bumpers, fender mirrors, rear roof spoiler, and exact spoke wheels!
+- Keep the 'body' painted in ONE clean solid base color (NO messy text/sponsor stickers or noisy Canvas text decals!) so the user can apply their own liveries, racing stripes, and custom stickers inside the Garage Modding Studio afterward!`
+      : `\nInspect every visible grille, splitter, wing strut, headlight/taillight, sunroof rib, engine bay pulley/exhaust, wheel spoke count, rim stripe, and tampo decal in the photos and sculpt them as real multi-material 3D sub-assemblies + 1024x1024 Canvas textures.`;
+
   const basePrompt = [
     `Design & write a richly detailed, edition-accurate Three.js buildCar(THREE, H) function for this diecast car.`,
     `Car Name: ${input.name || "Identify from photos"}`,
     `Model / Product Number: ${input.modelNumber || "Unknown"}`,
+    input.dimensionsHint ? `External Dimension Reference: ${input.dimensionsHint}` : "",
     `User photos attached: ${input.photos.filter((p) => !p.isOnlineRef).length}, Online reference photos: ${input.photos.filter((p) => p.isOnlineRef).length}`,
     input.priorError
       ? `\nThe previous builderCode failed with runtime/validation error:\n${input.priorError}\n\nFix that bug in this prior code and return a working builderCode:\n${input.priorCode || ""}`
-      : `Inspect every visible grille, splitter, wing strut, headlight/taillight, sunroof rib, engine bay pulley/exhaust, wheel spoke count, rim stripe, and tampo decal in the photos and sculpt them as real multi-material 3D sub-assemblies + 1024x1024 Canvas textures.`,
-  ].join("\n");
+      : cleanBaseInstructions,
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   let rawText: string;
   let modelUsed = override?.model?.trim() || "";
@@ -356,7 +379,13 @@ export async function generateThreeCarBuilder(
   } else {
     const apiKey = override?.apiKey?.trim() || getGeminiApiKey();
     if (!apiKey) throw new Error("API key is not configured for Gemini.");
-    const res = await callGeminiWithThinking(apiKey, override?.model, basePrompt, input.photos);
+    const res = await callGeminiWithThinking(
+      apiKey,
+      override?.model,
+      basePrompt,
+      input.photos,
+      input.thinkingBudget,
+    );
     rawText = res.text;
     modelUsed = res.modelUsed;
   }

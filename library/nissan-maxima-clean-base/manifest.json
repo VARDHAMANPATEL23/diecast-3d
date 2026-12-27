@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "slug": "nissan-maxima-clean-base",
+  "name": "Nissan Maxima Drift Car [Gemini 2.5 Flash (Clean OEM Base for Garage Modding)]",
+  "casting": "Nissan Maxima Drift Car",
+  "modelNumber": "JJK53-N7C5",
+  "dimensionsMm": {
+    "length": 79.5,
+    "width": 30.51,
+    "height": 19
+  },
+  "parts": [
+    {
+      "name": "body",
+      "recolorable": true
+    },
+    {
+      "name": "glass",
+      "recolorable": false
+    },
+    {
+      "name": "wheels",
+      "recolorable": false
+    },
+    {
+      "name": "chassis",
+      "recolorable": false
+    },
+    {
+      "name": "trim",
+      "recolorable": false
+    },
+    {
+      "name": "engine",
+      "recolorable": false
+    }
+  ],
+  "glbPath": "model.glb",
+  "sourcePhotoCount": 2,
+  "createdAt": "2026-12-27T12:10:06.030Z",
+  "generator": "threejs-nissan-maxima-clean-base"
+}
