@@ -13,7 +13,7 @@
   "headlightStyle": "round",
   "taillightStyle": "vertical",
   "stripeStyle": "none",
-  "paintFinish": "gloss",
-  "clearcoat": 1.0,
-  "aoStrength": 0.5
+  "paintFinish": "metallic",
+  "clearcoat": 0.9,
+  "aoStrength": 0.6
 }

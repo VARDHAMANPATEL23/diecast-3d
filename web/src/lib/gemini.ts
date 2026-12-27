@@ -30,7 +30,8 @@ Coordinate convention:
 - Z is front-to-back length (-length/2 is front bumper, +length/2 is rear bumper)
 Generate distinct named parts: 'body' (recolorable: true), 'glass' (recolorable: false), 'wheels' (recolorable: false), 'chassis' (recolorable: false), and 'trim' (recolorable: false).
 Geometric accuracy rules:
-- Use 10-14 'loft' stations on 'body' capturing real side & front contours (nose curve, raked windshield taper, beltline bulge halfWidthBelt > halfWidthTop, roof crown, and rear taper). Put body-colored spoilers/flares ('extrude' axis='x') on 'body'.
+- Use 10-14 'loft' stations on 'body' capturing real side & front contours (nose curve, raked windshield taper, beltline bulge halfWidthBelt > halfWidthTop, roof crown, and rear taper). Put body-colored spoilers/flares ('extrude' axis='x' with bevelSize 0.35-0.8) on 'body'.
+- Use 'tube' (points3d, radius, mirrorX) for curved wrap-around bumpers, bent upturned exhausts, curved wheelie rails, and suspension arms; use 'lathe' (profile2d, axis, offset) for tapered jet turbine nozzles, velocity stacks, and round headlight bowls.
 - Place 'glass' windshield/canopy slightly proud (+0.35 mm outside body loft) so it never hides inside opaque body geometry.
 - For 'wheel_set': trackHalfWidth + max(frontWidth, rearWidth)/2 <= dimensionsMm.width/2 + 0.5 and keep body rocker yBottom near 2.5-4.0 mm.
 - Sculpt exterior 'trim' hardware with >= 2 primitives (bumpers, spoilers/wings, exhausts with rotationDeg, wheelie bars, headlights, turbine/engine).
@@ -104,12 +105,25 @@ const MESH_SPEC_RESPONSE_SCHEMA = {
                 rimColorHex: { type: Type.STRING },
                 rimLipColorHex: { type: Type.STRING },
                 offsetX: { type: Type.NUMBER },
+                creased: { type: Type.BOOLEAN },
                 axis: { type: Type.STRING },
                 points2d: {
                   type: Type.ARRAY,
                   items: { type: Type.ARRAY, items: { type: Type.NUMBER } },
                 },
+                points3d: {
+                  type: Type.ARRAY,
+                  items: { type: Type.ARRAY, items: { type: Type.NUMBER } },
+                },
+                profile2d: {
+                  type: Type.ARRAY,
+                  items: { type: Type.ARRAY, items: { type: Type.NUMBER } },
+                },
                 depth: { type: Type.NUMBER },
+                bevelSize: { type: Type.NUMBER },
+                tubularSegments: { type: Type.INTEGER },
+                radialSegments: { type: Type.INTEGER },
+                closed: { type: Type.BOOLEAN },
                 size: { type: Type.ARRAY, items: { type: Type.NUMBER } },
                 offset: { type: Type.ARRAY, items: { type: Type.NUMBER } },
                 rotationDeg: { type: Type.ARRAY, items: { type: Type.NUMBER } },

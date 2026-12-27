@@ -106,7 +106,7 @@ def test_full_pipeline_and_from_rerun(tmp_path: Path) -> None:
     work = tmp_path / "work"
     library = tmp_path / "library"
 
-    with patch("pipeline.run.GeminiClient") as mock_cls:
+    with patch("pipeline.run.create_provider") as mock_cls:
         instance = mock_cls.return_value
         instance.analyze_car.return_value = _fixture_analysis()
         instance.synthesize_mesh.return_value = _fixture_mesh_spec()
@@ -143,7 +143,7 @@ def test_full_pipeline_and_from_rerun(tmp_path: Path) -> None:
     synth_mtime = synth_done.stat().st_mtime
     time.sleep(0.05)
 
-    with patch("pipeline.run.GeminiClient") as mock_cls:
+    with patch("pipeline.run.create_provider") as mock_cls:
         instance = mock_cls.return_value
         instance.synthesize_mesh.return_value = _fixture_mesh_spec()
         code2 = main(
@@ -189,7 +189,7 @@ def test_corrupt_input_returns_exit_2_and_missing_api_returns_exit_3(tmp_path: P
     )
     assert code == 2
 
-    with patch("pipeline.run.GeminiClient", side_effect=RuntimeError("Gemini failure")):
+    with patch("pipeline.run.create_provider", side_effect=RuntimeError("Gemini failure")):
         code3 = main(
             [
                 "build",

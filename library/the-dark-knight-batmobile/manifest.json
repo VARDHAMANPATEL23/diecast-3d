@@ -5,9 +5,9 @@
   "casting": "Tumbler",
   "modelNumber": "JJL13-N7C5",
   "dimensionsMm": {
-    "length": 83.0,
-    "width": 46.9,
-    "height": 21.49
+    "length": 89.7,
+    "width": 44.09,
+    "height": 19.4
   },
   "parts": [
     {
@@ -38,7 +38,7 @@
     "occlusion": "textures/occlusion.png",
     "livery": "textures/livery.json"
   },
-  "sourcePhotoCount": 0,
-  "createdAt": "2026-12-26T08:45:18.932738+00:00",
+  "sourcePhotoCount": 4,
+  "createdAt": "2026-12-27T10:42:03.287867+00:00",
   "generator": "gemini-api"
 }

@@ -10,10 +10,10 @@
   "frontBadgeText": "",
   "hasSunroof": false,
   "sunroofColorHex": "#121212",
-  "headlightStyle": "round",
+  "headlightStyle": "twin",
   "taillightStyle": "bar",
   "stripeStyle": "none",
-  "paintFinish": "satin",
-  "clearcoat": 0.8,
-  "aoStrength": 0.7
+  "paintFinish": "matte",
+  "clearcoat": 0.2,
+  "aoStrength": 0.8
 }

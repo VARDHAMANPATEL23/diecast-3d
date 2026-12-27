@@ -49,6 +49,18 @@ def test_parse_mesh_spec_json_strips_fences_and_normalizes_kinds() -> None:
               "kind": "wheels",
               "frontZ": -18, "rearZ": 18, "trackHalfWidth": 11,
               "frontRadius": 5, "rearRadius": 5, "frontWidth": 4, "rearWidth": 4
+            },
+            {
+              "kind": "pipe",
+              "points3d": [[3, 4, 20], [3.5, 6, 28]],
+              "radius": 0.9,
+              "mirrorX": true
+            },
+            {
+              "kind": "revolve",
+              "axis": "z",
+              "profile2d": [[2.0, -1.0], [1.2, 2.0]],
+              "offset": [0, 8, 25]
             }
           ]
         }
@@ -57,6 +69,8 @@ def test_parse_mesh_spec_json_strips_fences_and_normalizes_kinds() -> None:
     ```"""
     spec = parse_mesh_spec_json(raw)
     assert spec.parts[1].primitives[0].kind == "wheel_set"
+    assert spec.parts[1].primitives[1].kind == "tube"
+    assert spec.parts[1].primitives[2].kind == "lathe"
 
 
 def test_create_provider_instantiates_all_supported_vendors() -> None:

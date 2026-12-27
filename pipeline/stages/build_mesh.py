@@ -19,6 +19,7 @@ from pipeline.schema import (
     DiecastMeshSpec,
     DimensionsMm,
     ExtrudeProfilePrimitive,
+    LathePrimitive,
     LiverySpec,
     LoftPrimitive,
     LoftStation,
@@ -27,6 +28,7 @@ from pipeline.schema import (
     PartManifest,
     RawMeshPrimitive,
     TextureManifest,
+    TubePrimitive,
     WheelSetPrimitive,
 )
 from pipeline.stages.texture_gen import GeneratedPbrMaps, generate_car_pbr_textures
@@ -119,18 +121,32 @@ def _sample_stations(stations: list[LoftStation], count: int) -> list[LoftStatio
     return out
 
 
-def _station_ring(station: LoftStation, radial_segments: int) -> np.ndarray:
-    """Create a sculpted closed multi-beltline ring in (X, Y, Z) with rounded rocker and shoulders."""
+def _station_ring(station: LoftStation, radial_segments: int, creased: bool = False) -> np.ndarray:
+    """Create a sculpted closed cross-section ring in (X, Y, Z) with filleted curves or crisp facets."""
     n_top = max(6, radial_segments // 2)
     belt_y = station.yBelt if station.yBelt is not None else (station.yBottom + station.yTop) * 0.50
     belt_w = station.halfWidthBelt if station.halfWidthBelt is not None else max(station.halfWidthBottom, station.halfWidthTop)
 
-    rocker_y = station.yBottom + (belt_y - station.yBottom) * 0.48
-    rocker_w = station.halfWidthBottom + (belt_w - station.halfWidthBottom) * 0.72
-    shoulder_y = belt_y + (station.yTop - belt_y) * 0.62
-    shoulder_w = belt_w + (station.halfWidthTop - belt_w) * 0.48
+    if creased:
+        pts: list[list[float]] = [
+            [-station.halfWidthBottom, station.yBottom, station.z],
+            [station.halfWidthBottom, station.yBottom, station.z],
+            [belt_w, belt_y, station.z],
+        ]
+        for i in range(n_top + 1):
+            u = i / n_top
+            x = station.halfWidthTop * (1.0 - 2.0 * u)
+            arch = math.sin(math.pi * u) * station.crown
+            pts.append([x, station.yTop + arch, station.z])
+        pts.append([-belt_w, belt_y, station.z])
+        return np.asarray(pts, dtype=np.float64)
 
-    pts: list[list[float]] = [
+    rocker_y = station.yBottom + (belt_y - station.yBottom) * 0.42
+    rocker_w = station.halfWidthBottom + (belt_w - station.halfWidthBottom) * 0.78
+    shoulder_y = belt_y + (station.yTop - belt_y) * 0.68
+    shoulder_w = belt_w + (station.halfWidthTop - belt_w) * 0.40
+
+    pts = [
         [-station.halfWidthBottom, station.yBottom, station.z],
         [station.halfWidthBottom, station.yBottom, station.z],
         [rocker_w, rocker_y, station.z],
@@ -138,7 +154,7 @@ def _station_ring(station: LoftStation, radial_segments: int) -> np.ndarray:
         [shoulder_w, shoulder_y, station.z],
     ]
     for i in range(n_top + 1):
-        u = i / n_top  # 0 = right roof shoulder, 1 = left roof shoulder
+        u = i / n_top
         x = station.halfWidthTop * (1.0 - 2.0 * u)
         arch = math.sin(math.pi * u) * station.crown
         y = station.yTop + arch
@@ -189,7 +205,7 @@ def _compile_loft(
     radial = max(14, prim.radialSegments)
     carve_wheels = wheel_set if abs(prim.offsetX) < 1e-4 else None
     samples = [_apply_wheel_arch_to_station(s, carve_wheels) for s in _sample_stations(prim.stations, subdivs)]
-    rings = [_station_ring(st, radial) for st in samples]
+    rings = [_station_ring(st, radial, creased=prim.creased) for st in samples]
     ring_len = len(rings[0])
     faces: list[list[int]] = []
 
@@ -251,6 +267,41 @@ def _make_wheel_lip_ring(radius_outer: float, radius_inner: float, width: float,
     return _ensure_outward_winding(mesh)
 
 
+def _revolve_profile_y(profile_ry: list[tuple[float, float]], sections: int = 28) -> trimesh.Trimesh:
+    """Revolve a 2D (radius, axial_y) profile around the Y axis into a closed mesh."""
+    pts = [(max(0.0, float(r)), float(y)) for r, y in profile_ry]
+    n = len(pts)
+    verts: list[list[float]] = []
+    for r, y in pts:
+        for i in range(sections):
+            a = (2.0 * math.pi * i) / sections
+            verts.append([math.cos(a) * r, y, math.sin(a) * r])
+
+    faces: list[list[int]] = []
+    for row in range(n - 1):
+        b0 = row * sections
+        b1 = (row + 1) * sections
+        for i in range(sections):
+            inext = (i + 1) % sections
+            faces.append([b0 + i, b1 + inext, b0 + inext])
+            faces.append([b0 + i, b1 + i, b1 + inext])
+
+    if pts[0][0] > 1e-4:
+        bot_c = len(verts)
+        verts.append([0.0, pts[0][1], 0.0])
+        for i in range(sections):
+            faces.append([bot_c, i, (i + 1) % sections])
+    if pts[-1][0] > 1e-4:
+        top_c = len(verts)
+        verts.append([0.0, pts[-1][1], 0.0])
+        top_row = (n - 1) * sections
+        for i in range(sections):
+            faces.append([top_c, top_row + (i + 1) % sections, top_row + i])
+
+    mesh = trimesh.Trimesh(vertices=np.asarray(verts, dtype=np.float64), faces=np.asarray(faces, dtype=np.int64), process=True)
+    return _ensure_outward_winding(mesh)
+
+
 def _build_single_wheel(
     radius: float,
     width: float,
@@ -259,10 +310,19 @@ def _build_single_wheel(
 ) -> tuple[trimesh.Trimesh, trimesh.Trimesh, trimesh.Trimesh | None]:
     tire_parts: list[trimesh.Trimesh] = []
     rim_parts: list[trimesh.Trimesh] = []
-    rot_x = trimesh.transformations.rotation_matrix(math.pi / 2.0, [0.0, 1.0, 0.0])
+    rot_x = trimesh.transformations.rotation_matrix(math.pi / 2.0, [0.0, 0.0, 1.0])
+    hw = width * 0.48
 
-    # Outer rubber tire barrel & recessed inner dark brake backing
-    tire = trimesh.creation.cylinder(radius=radius, height=width * 0.90, sections=32)
+    # Profiled rubber tire with rounded sidewalls + subtle inner dark barrel
+    tire_profile = [
+        (radius * 0.68, -hw * 0.92),
+        (radius * 0.92, -hw * 0.92),
+        (radius, -hw * 0.58),
+        (radius, hw * 0.58),
+        (radius * 0.92, hw * 0.92),
+        (radius * 0.68, hw * 0.92),
+    ]
+    tire = _revolve_profile_y(tire_profile, sections=36)
     tire.apply_transform(rot_x)
     tire_parts.append(tire)
 
@@ -270,13 +330,13 @@ def _build_single_wheel(
     lip_ring = _make_wheel_lip_ring(radius * 0.72, radius * 0.56, width * 0.95, sections=28)
     lip_mesh: trimesh.Trimesh | None = None
     if has_lip_stripe:
-        lip_mesh = _make_wheel_lip_ring(radius * 0.73, radius * 0.62, width * 0.97, sections=28)
-        rim_parts.append(_make_wheel_lip_ring(radius * 0.62, radius * 0.54, width * 0.95, sections=28))
+        lip_mesh = _make_wheel_lip_ring(radius * 0.74, radius * 0.63, width * 0.98, sections=28)
+        rim_parts.append(_make_wheel_lip_ring(radius * 0.63, radius * 0.54, width * 0.95, sections=28))
     else:
         rim_parts.append(lip_ring)
 
-    hub = trimesh.creation.cylinder(radius=radius * 0.25, height=width * 0.99, sections=16)
-    hub.apply_transform(rot_x)
+    hub = trimesh.creation.cylinder(radius=radius * 0.24, height=width * 1.01, sections=18)
+    hub.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2.0, [0.0, 1.0, 0.0]))
     rim_parts.append(hub)
 
     spoke_len = radius * 0.58
@@ -383,35 +443,173 @@ def _triangulate_ear_clip(pts: list[tuple[float, float]]) -> list[tuple[int, int
     return tris
 
 
+def _inset_polygon(pts: list[tuple[float, float]], inset: float) -> list[tuple[float, float]]:
+    if inset <= 1e-5:
+        return pts
+    cx = sum(p[0] for p in pts) / len(pts)
+    cy = sum(p[1] for p in pts) / len(pts)
+    out: list[tuple[float, float]] = []
+    for u, v in pts:
+        du, dv = u - cx, v - cy
+        dist = math.hypot(du, dv)
+        scale = max(0.25, (dist - inset) / dist) if dist > 1e-5 else 1.0
+        out.append((cx + du * scale, cy + dv * scale))
+    return out
+
+
 def _compile_extrude(prim: ExtrudeProfilePrimitive) -> trimesh.Trimesh:
     pts = list(prim.points2d)
     n = len(pts)
     tris = _triangulate_ear_clip(pts)
     half_d = prim.depth / 2.0
+    bev = min(prim.bevelSize, half_d * 0.45)
 
-    verts: list[list[float]] = []
-    for u, v in pts:
-        if prim.axis == "x":
-            verts.append([-half_d, v, u])
-        else:
-            verts.append([u, v, -half_d])
-    for u, v in pts:
-        if prim.axis == "x":
-            verts.append([half_d, v, u])
-        else:
-            verts.append([u, v, half_d])
+    def to_3d(u: float, v: float, d: float) -> list[float]:
+        return [d, v, u] if prim.axis == "x" else [u, v, d]
 
-    faces: list[list[int]] = []
-    for a, b, c in tris:
-        faces.append([a, c, b])
-        faces.append([n + a, n + b, n + c])
-    for i in range(n):
-        j = (i + 1) % n
-        faces.append([i, j, n + j])
-        faces.append([i, n + j, n + i])
+    if bev > 1e-4:
+        inner = _inset_polygon(pts, bev)
+        verts = (
+            [to_3d(u, v, -half_d) for u, v in inner]
+            + [to_3d(u, v, -half_d + bev) for u, v in pts]
+            + [to_3d(u, v, half_d - bev) for u, v in pts]
+            + [to_3d(u, v, half_d) for u, v in inner]
+        )
+        faces: list[list[int]] = []
+        for a, b, c in tris:
+            faces.append([a, c, b])
+            faces.append([3 * n + a, 3 * n + b, 3 * n + c])
+        for ring_idx in range(3):
+            b0 = ring_idx * n
+            b1 = (ring_idx + 1) * n
+            for i in range(n):
+                j = (i + 1) % n
+                faces.append([b0 + i, b0 + j, b1 + j])
+                faces.append([b0 + i, b1 + j, b1 + i])
+    else:
+        verts = [to_3d(u, v, -half_d) for u, v in pts] + [to_3d(u, v, half_d) for u, v in pts]
+        faces = []
+        for a, b, c in tris:
+            faces.append([a, c, b])
+            faces.append([n + a, n + b, n + c])
+        for i in range(n):
+            j = (i + 1) % n
+            faces.append([i, j, n + j])
+            faces.append([i, n + j, n + i])
 
     mesh = trimesh.Trimesh(vertices=np.asarray(verts, dtype=np.float64), faces=np.asarray(faces, dtype=np.int64), process=True)
+    rx, ry, rz = [math.radians(a) for a in prim.rotationDeg]
+    if abs(rx) + abs(ry) + abs(rz) > 1e-6:
+        mesh.apply_transform(trimesh.transformations.euler_matrix(rx, ry, rz))
     return _apply_offset_and_mirror(_ensure_outward_winding(mesh), prim.offset, prim.mirrorX)
+
+
+def _sample_curve_3d(pts: list[tuple[float, float, float]], count: int, closed: bool) -> np.ndarray:
+    arr = np.asarray(pts, dtype=np.float64)
+    if len(arr) == 2 and not closed:
+        ts = np.linspace(0.0, 1.0, count)[:, None]
+        return arr[0] + (arr[1] - arr[0]) * ts
+    if closed:
+        padded = np.vstack([arr[-1], arr, arr[0], arr[1]])
+        segs = len(arr)
+    else:
+        padded = np.vstack([arr[0], arr, arr[-1]])
+        segs = len(arr) - 1
+    out: list[np.ndarray] = []
+    for i in range(count):
+        u = (i / (count if closed else max(1, count - 1))) * segs
+        idx = min(math.floor(u), segs - 1)
+        t = u - idx
+        a, b, c, d = padded[idx], padded[idx + 1], padded[idx + 2], padded[idx + 3]
+        p = np.array([
+            _catmull_rom(a[k], b[k], c[k], d[k], t)
+            for k in range(3)
+        ], dtype=np.float64)
+        out.append(p)
+    return np.asarray(out, dtype=np.float64)
+
+
+def _compile_tube(prim: TubePrimitive) -> trimesh.Trimesh:
+    samples = _sample_curve_3d(prim.points3d, prim.tubularSegments, prim.closed)
+    n_pts = len(samples)
+    rad_seg = prim.radialSegments
+
+    tangents = np.zeros_like(samples)
+    for i in range(n_pts):
+        p_prev = samples[(i - 1) % n_pts] if prim.closed else samples[max(0, i - 1)]
+        p_next = samples[(i + 1) % n_pts] if prim.closed else samples[min(n_pts - 1, i + 1)]
+        diff = p_next - p_prev
+        norm = np.linalg.norm(diff)
+        tangents[i] = diff / norm if norm > 1e-8 else np.array([0.0, 0.0, 1.0])
+
+    # Parallel transport frame prevents torsion flips along coplanar curves
+    ref = np.array([0.0, 1.0, 0.0]) if abs(tangents[0][1]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    normal = np.cross(tangents[0], ref)
+    normal /= max(1e-8, float(np.linalg.norm(normal)))
+
+    rings: list[np.ndarray] = []
+    for i in range(n_pts):
+        t = tangents[i]
+        if i > 0:
+            prev_t = tangents[i - 1]
+            axis = np.cross(prev_t, t)
+            axis_len = float(np.linalg.norm(axis))
+            if axis_len > 1e-7:
+                dot = float(np.clip(np.dot(prev_t, t), -1.0, 1.0))
+                angle = math.acos(dot)
+                rot = trimesh.transformations.rotation_matrix(angle, axis / axis_len)[:3, :3]
+                normal = rot @ normal
+            normal = normal - t * np.dot(normal, t)
+            nlen = float(np.linalg.norm(normal))
+            if nlen > 1e-8:
+                normal /= nlen
+        binormal = np.cross(t, normal)
+        ring = np.array([
+            samples[i] + prim.radius * (math.cos(2 * math.pi * k / rad_seg) * normal + math.sin(2 * math.pi * k / rad_seg) * binormal)
+            for k in range(rad_seg)
+        ])
+        rings.append(ring)
+
+    verts = np.vstack(rings)
+    faces: list[list[int]] = []
+    limit = n_pts if prim.closed else n_pts - 1
+    for i in range(limit):
+        b0 = i * rad_seg
+        b1 = ((i + 1) % n_pts) * rad_seg
+        for k in range(rad_seg):
+            kn = (k + 1) % rad_seg
+            faces.extend([[b0 + k, b0 + kn, b1 + kn], [b0 + k, b1 + kn, b1 + k]])
+
+    if not prim.closed:
+        c0 = len(verts)
+        c1 = len(verts) + 1
+        verts = np.vstack([verts, samples[0], samples[-1]])
+        last_base = (n_pts - 1) * rad_seg
+        for k in range(rad_seg):
+            kn = (k + 1) % rad_seg
+            faces.append([c0, kn, k])
+            faces.append([c1, last_base + k, last_base + kn])
+
+    mesh = trimesh.Trimesh(vertices=verts, faces=np.asarray(faces, dtype=np.int64), process=True)
+    mesh = _ensure_outward_winding(mesh)
+    if prim.mirrorX and any(abs(p[0]) > 1e-4 for p in prim.points3d):
+        m2 = mesh.copy()
+        m2.apply_scale([-1.0, 1.0, 1.0])
+        m2.faces = m2.faces[:, ::-1]
+        return trimesh.util.concatenate([mesh, m2])
+    return mesh
+
+
+def _compile_lathe(prim: LathePrimitive) -> trimesh.Trimesh:
+    mesh = _revolve_profile_y(prim.profile2d, sections=prim.sections)
+    if prim.axis == "x":
+        mesh.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2.0, [0.0, 0.0, 1.0]))
+    elif prim.axis == "z":
+        mesh.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2.0, [1.0, 0.0, 0.0]))
+    rx, ry, rz = [math.radians(a) for a in prim.rotationDeg]
+    if abs(rx) + abs(ry) + abs(rz) > 1e-6:
+        mesh.apply_transform(trimesh.transformations.euler_matrix(rx, ry, rz))
+    return _apply_offset_and_mirror(mesh, prim.offset, prim.mirrorX)
 
 
 def _apply_offset_and_mirror(
@@ -619,6 +817,10 @@ def _compile_part(
                 lip_meshes.append(lips)
         elif isinstance(prim, ExtrudeProfilePrimitive):
             meshes.append(_compile_extrude(prim))
+        elif isinstance(prim, TubePrimitive):
+            meshes.append(_compile_tube(prim))
+        elif isinstance(prim, LathePrimitive):
+            meshes.append(_compile_lathe(prim))
         elif isinstance(prim, BoxPrimitive):
             meshes.append(_compile_box(prim, max_x_width=clamp_w))
         elif isinstance(prim, CylinderPrimitive):
@@ -684,11 +886,16 @@ def _compile_part(
         return out_parts
 
     rgba = _hex_to_rgba(part.material.baseColorHex, part.material.opacity)
+    eff_metallic = part.material.metallic
+    eff_roughness = part.material.roughness
+    if part.name.lower() in ("engine", "sunroof"):
+        eff_metallic = min(eff_metallic, 0.28)
+        eff_roughness = max(eff_roughness, 0.52)
     material = PBRMaterial(
         name=part.name,
         baseColorFactor=rgba,
-        metallicFactor=part.material.metallic,
-        roughnessFactor=part.material.roughness,
+        metallicFactor=eff_metallic,
+        roughnessFactor=eff_roughness,
         alphaMode="BLEND" if part.material.opacity < 0.99 else "OPAQUE",
     )
     combined.visual = trimesh.visual.TextureVisuals(material=material)

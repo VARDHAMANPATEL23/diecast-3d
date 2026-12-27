@@ -1,6 +1,7 @@
 """Procedural 6-zone PBR texture atlas generator (Base Color, Metallic/Roughness, Ambient Occlusion)."""
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -101,39 +102,69 @@ def _draw_side_flank(
         md.rounded_rectangle([hx0, y0 + int(176 * s), hx1, y0 + int(186 * s)], radius=int(3 * s), fill=(0, 32, 240))
     else:
         seam_col = tuple(max(0, c - 14) for c in body_rgb)
+        is_stealth = livery.sideWindowStyle == "slit" or livery.paintFinish in ("matte", "satin")
+        seam_fill = tuple(min(255, c + 12) for c in body_rgb) if (is_stealth and max(body_rgb) < 55) else seam_col
         for fx in (0.35, 0.58, 0.78):
             sx_line = map_x(fx)
-            bd.line([(sx_line, y0 + int(45 * s)), (sx_line, y0 + int(250 * s))], fill=seam_col, width=max(1, int(2 * s)))
-            ad.line([(sx_line, y0 + int(45 * s)), (sx_line, y0 + int(250 * s))], fill=(155, 155, 155), width=max(2, int(4 * s)))
+            bd.line([(sx_line, y0 + int(45 * s)), (sx_line, y0 + int(250 * s))], fill=seam_fill, width=max(1, int(2 * s)))
+            ad.line([(sx_line, y0 + int(45 * s)), (sx_line, y0 + int(250 * s))], fill=(150, 150, 150), width=max(2, int(4 * s)))
+            if is_stealth:
+                rivet_col = tuple(min(255, c + 24) for c in body_rgb)
+                for ry_off in (68, 124, 182, 232):
+                    ry = y0 + int(ry_off * s)
+                    rx_r = max(1, int(2 * s))
+                    bd.ellipse([sx_line + int(5 * s) - rx_r, ry - rx_r, sx_line + int(5 * s) + rx_r, ry + rx_r], fill=rivet_col)
+        if is_stealth:
+            bd.line([(x0 + int(20 * s), y0 + int(152 * s)), (x1 - int(20 * s), y0 + int(152 * s))], fill=seam_fill, width=max(1, int(2 * s)))
+            ad.line([(x0 + int(20 * s), y0 + int(152 * s)), (x1 - int(20 * s), y0 + int(152 * s))], fill=(155, 155, 155), width=max(1, int(3 * s)))
+
+    # Cooling louvers on rear flank for split-windshield air-cooled vans
+    if livery.windshieldStyle == "split":
+        lx0, lx1 = sorted((map_x(0.08), map_x(0.20)))
+        louver_dark = tuple(max(0, c - 46) for c in body_rgb)
+        for idx_l in range(6):
+            ly = y0 + int((162 + idx_l * 13) * s)
+            bd.rounded_rectangle([lx0, ly, lx1, ly + max(2, int(5 * s))], radius=max(1, int(2 * s)), fill=louver_dark)
+            ad.line([(lx0, ly), (lx1, ly)], fill=(120, 120, 120), width=max(2, int(4 * s)))
 
     # Side roundel / anniversary badge with aspect compensation so circles stay round on long flanks
     if livery.sideBadgeText.strip():
         tokens = livery.sideBadgeText.strip().split()
         main_txt = tokens[0][:4]
         sub_txt = " ".join(tokens[1:])[:10]
-        cx = map_x(0.30 if front_on_right else 0.34)
-        cy = y0 + int(162 * s)
+        cx = map_x(0.32 if front_on_right else 0.36)
+        cy = y0 + int(158 * s)
         ry = max(14, int(58 * s))
         rx = max(14, int(ry * aspect_comp))
 
         if main_txt == "80" and sub_txt:
-            # Render an "8" cleanly beside a round MATTEL ring (making the "80" anniversary lockup)
-            num_x = cx - int(rx * 0.65)
-            font_big = _load_font(max(14, int(84 * s)))
+            # Render bold "8" beside a 24-tooth serrated MATTEL anniversary seal
+            num_x = cx - int(rx * 0.68)
+            font_big = _load_font(max(14, int(92 * s)))
             nb = bd.textbbox((0, 0), "8", font=font_big)
             nw, nh = nb[2] - nb[0], nb[3] - nb[1]
             bd.text((num_x - nw // 2 - nb[0], cy - nh // 2 - nb[1]), "8", fill=accent_rgb, font=font_big)
 
             ring_x = cx + int(rx * 0.72)
-            r2y = max(12, int(46 * s))
-            r2x = max(16, int(r2y * aspect_comp * 1.25))
-            bd.ellipse([ring_x - r2x, cy - r2y, ring_x + r2x, cy + r2y], fill=accent_rgb)
-            ir2x = max(10, r2x - max(4, int(8 * aspect_comp * s)))
-            ir2y = max(10, r2y - max(4, int(8 * s)))
-            bd.ellipse([ring_x - ir2x, cy - ir2y, ring_x + ir2x, cy + ir2y], fill=body_rgb)
-            pill_h = max(8, int(14 * s))
+            r_outer_y = max(14, int(50 * s))
+            r_outer_x = max(16, int(r_outer_y * aspect_comp * 1.22))
+            r_inner_y = max(11, int(40 * s))
+            r_inner_x = max(13, int(r_inner_y * aspect_comp * 1.22))
+            star_pts: list[tuple[float, float]] = []
+            teeth = 24
+            for i in range(teeth * 2):
+                ang = (math.pi * i) / teeth
+                tx_r = r_outer_x if i % 2 == 0 else r_inner_x
+                ty_r = r_outer_y if i % 2 == 0 else r_inner_y
+                star_pts.append((ring_x + math.cos(ang) * tx_r, cy + math.sin(ang) * ty_r))
+            bd.polygon(star_pts, fill=accent_rgb)
+
+            hole_y = max(8, int(31 * s))
+            hole_x = max(10, int(hole_y * aspect_comp * 1.22))
+            bd.ellipse([ring_x - hole_x, cy - hole_y, ring_x + hole_x, cy + hole_y], fill=body_rgb)
+            pill_h = max(8, int(13 * s))
             bd.rounded_rectangle(
-                [ring_x - r2x + int(3 * s), cy - pill_h, ring_x + r2x - int(3 * s), cy + pill_h],
+                [ring_x - hole_x - int(2 * s), cy - pill_h, ring_x + hole_x + int(2 * s), cy + pill_h],
                 radius=max(3, int(6 * s)),
                 fill=accent_rgb,
             )
@@ -190,7 +221,13 @@ def generate_car_pbr_textures(
     zone_h = r1 - 20
     aspect_comp = max(0.45, min(1.25, (height_mm / max(1.0, length_mm)) * (zone_w / max(1.0, zone_h))))
 
-    body_rgb = _hex_to_rgb(livery.bodyColorHex)
+    raw_body_rgb = _hex_to_rgb(livery.bodyColorHex)
+    # Lift crushed near-black matte stealth paints slightly so bevels, seams, and WebGL HDR reflections remain readable
+    body_rgb = (
+        (max(34, raw_body_rgb[0]), max(37, raw_body_rgb[1]), max(42, raw_body_rgb[2]))
+        if livery.paintFinish in ("matte", "satin") and max(raw_body_rgb) < 34
+        else raw_body_rgb
+    )
     roof_rgb = _hex_to_rgb(livery.roofColorHex) if livery.roofColorHex else body_rgb
     accent_rgb = _hex_to_rgb(livery.accentColorHex)
     sunroof_rgb = _hex_to_rgb(livery.sunroofColorHex)
@@ -268,11 +305,12 @@ def generate_car_pbr_textures(
         ad.rounded_rectangle(wbox, radius=int(10 * s), outline=(120, 120, 120), width=max(2, int(5 * s)))
 
     if livery.stripeStyle == "v_nose":
-        bd.polygon(
-            [(fx0 + int(42 * s), fy0 + int(152 * s)), (fx0 + half // 2, fy0 + int(285 * s)), (fx0 + half - int(42 * s), fy0 + int(152 * s))],
-            outline=accent_rgb,
-            width=max(2, int(6 * s)),
-        )
+        # Sculpted curved VW V-nose crease meeting beneath the front emblem
+        v_left = (fx0 + int(36 * s), fy0 + int(142 * s))
+        v_right = (fx0 + half - int(36 * s), fy0 + int(142 * s))
+        v_tip = (fx0 + half // 2, fy0 + int(290 * s))
+        bd.line([v_left, v_tip, v_right], fill=accent_rgb, width=max(2, int(6 * s)))
+        ad.line([v_left, v_tip, v_right], fill=(130, 130, 130), width=max(2, int(8 * s)))
     if livery.headlightStyle in ("round", "twin"):
         for hx in (fx0 + int(112 * s), fx0 + int(400 * s)):
             hy = fy0 + int(248 * s)

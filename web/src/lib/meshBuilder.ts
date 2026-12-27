@@ -49,7 +49,27 @@ export type PrimitiveSpec =
       axis?: "x" | "z";
       points2d: Array<[number, number]>;
       depth: number;
+      bevelSize?: number;
       offset?: [number, number, number];
+      rotationDeg?: [number, number, number];
+      mirrorX?: boolean;
+    }
+  | {
+      kind: "tube";
+      points3d: Array<[number, number, number]>;
+      radius: number;
+      tubularSegments?: number;
+      radialSegments?: number;
+      closed?: boolean;
+      mirrorX?: boolean;
+    }
+  | {
+      kind: "lathe";
+      profile2d: Array<[number, number]>;
+      axis?: "x" | "y" | "z";
+      offset?: [number, number, number];
+      rotationDeg?: [number, number, number];
+      sections?: number;
       mirrorX?: boolean;
     }
   | {
@@ -424,6 +444,48 @@ function compileLoft(
   return Math.abs(offsetX) > 1e-6 || mirrorX ? applyOffsetAndMirror(loftGeom, [offsetX, 0, 0], mirrorX) : loftGeom;
 }
 
+function revolveProfileY(profile2d: Array<[number, number]>, sections = 24): RawGeometry {
+  const m = profile2d.length;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i < sections; i++) {
+    const ang = (2 * Math.PI * i) / sections;
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    for (let j = 0; j < m; j++) {
+      const [r, y] = profile2d[j];
+      positions.push(r * ca, y, r * sa);
+    }
+  }
+  for (let i = 0; i < sections; i++) {
+    const next = (i + 1) % sections;
+    const b0 = i * m;
+    const b1 = next * m;
+    for (let j = 0; j < m - 1; j++) {
+      indices.push(b0 + j, b1 + j, b1 + j + 1, b0 + j, b1 + j + 1, b0 + j + 1);
+    }
+  }
+  const [r0, y0] = profile2d[0];
+  const [r1, y1] = profile2d[m - 1];
+  if (r0 > 1e-4) {
+    const cBot = positions.length / 3;
+    positions.push(0, y0, 0);
+    for (let i = 0; i < sections; i++) {
+      const next = (i + 1) % sections;
+      indices.push(cBot, next * m, i * m);
+    }
+  }
+  if (r1 > 1e-4) {
+    const cTop = positions.length / 3;
+    positions.push(0, y1, 0);
+    for (let i = 0; i < sections; i++) {
+      const next = (i + 1) % sections;
+      indices.push(cTop, i * m + (m - 1), next * m + (m - 1));
+    }
+  }
+  return { positions, indices };
+}
+
 function compileWheelSet(prim: WheelSetSpec): { tires: RawGeometry; rims: RawGeometry; lips: RawGeometry } {
   const tires: RawGeometry = { positions: [], indices: [] };
   const rims: RawGeometry = { positions: [], indices: [] };
@@ -433,12 +495,24 @@ function compileWheelSet(prim: WheelSetSpec): { tires: RawGeometry; rims: RawGeo
   const rTrack = prim.rearTrackHalfWidth ?? prim.trackHalfWidth;
   const hasLip = Boolean(prim.rimLipColorHex);
   const buildWheel = (radius: number, width: number, cx: number, cy: number, cz: number) => {
-    appendGeometry(tires, compileCylinder(radius, width * 0.9, "x", 28, [cx, cy, cz]));
+    const hw = width * 0.45;
+    const tireProfile: Array<[number, number]> = [
+      [radius * 0.64, -hw * 0.92],
+      [radius * 0.90, -hw],
+      [radius, -hw * 0.72],
+      [radius, hw * 0.72],
+      [radius * 0.90, hw],
+      [radius * 0.64, hw * 0.92],
+    ];
+    const tireRaw = revolveProfileY(tireProfile, 28);
+    const tireRot = transformPositions(tireRaw.positions, (x, y, z) => [y + cx, x + cy, -z + cz]);
+    appendGeometry(tires, { positions: tireRot, indices: tireRaw.indices });
+
     if (hasLip) {
-      appendGeometry(lips, compileCylinder(radius * 0.72, width * 0.97, "x", 24, [cx, cy, cz]));
-      appendGeometry(rims, compileCylinder(radius * 0.62, width * 0.95, "x", 24, [cx, cy, cz]));
+      appendGeometry(lips, compileCylinder(radius * 0.73, width * 0.96, "x", 24, [cx, cy, cz]));
+      appendGeometry(rims, compileCylinder(radius * 0.62, width * 0.94, "x", 24, [cx, cy, cz]));
     } else {
-      appendGeometry(rims, compileCylinder(radius * 0.68, width * 0.94, "x", 24, [cx, cy, cz]));
+      appendGeometry(rims, compileCylinder(radius * 0.68, width * 0.92, "x", 24, [cx, cy, cz]));
     }
     appendGeometry(rims, compileCylinder(radius * 0.25, width * 0.99, "x", 16, [cx, cy, cz]));
     for (let i = 0; i < spokes; i++) {
@@ -458,30 +532,201 @@ function compileWheelSet(prim: WheelSetSpec): { tires: RawGeometry; rims: RawGeo
   return { tires, rims, lips };
 }
 
+function insetPolygon(pts: Array<[number, number]>, inset: number): Array<[number, number]> {
+  if (inset <= 1e-5) return pts;
+  const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+  const cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+  return pts.map(([u, v]) => {
+    const du = u - cx;
+    const dv = v - cy;
+    const dist = Math.hypot(du, dv);
+    const scale = dist > 1e-5 ? Math.max(0.25, (dist - inset) / dist) : 1.0;
+    return [cx + du * scale, cy + dv * scale];
+  });
+}
+
 function compileExtrude(prim: Extract<PrimitiveSpec, { kind: "extrude" }>): RawGeometry {
   const pts = prim.points2d;
   const n = pts.length;
   const halfD = prim.depth / 2;
   const axis = prim.axis ?? "x";
-  const positions: number[] = [];
-  for (const [u, v] of pts) {
-    if (axis === "x") positions.push(-halfD, v, u);
-    else positions.push(u, v, -halfD);
-  }
-  for (const [u, v] of pts) {
-    if (axis === "x") positions.push(halfD, v, u);
-    else positions.push(u, v, halfD);
-  }
+  const bev = Math.min(prim.bevelSize ?? 0, halfD * 0.45);
+  const to3d = (u: number, v: number, d: number): [number, number, number] =>
+    axis === "x" ? [d, v, u] : [u, v, d];
+
+  let positions: number[] = [];
   const indices: number[] = [];
-  for (let i = 1; i < n - 1; i++) {
-    indices.push(0, i + 1, i);
-    indices.push(n, n + i, n + i + 1);
+  if (bev > 1e-4) {
+    const inner = insetPolygon(pts, bev);
+    for (const [u, v] of inner) positions.push(...to3d(u, v, -halfD));
+    for (const [u, v] of pts) positions.push(...to3d(u, v, -halfD + bev));
+    for (const [u, v] of pts) positions.push(...to3d(u, v, halfD - bev));
+    for (const [u, v] of inner) positions.push(...to3d(u, v, halfD));
+    for (let i = 1; i < n - 1; i++) {
+      indices.push(0, i + 1, i);
+      indices.push(3 * n, 3 * n + i, 3 * n + i + 1);
+    }
+    for (let ring = 0; ring < 3; ring++) {
+      const b0 = ring * n;
+      const b1 = (ring + 1) * n;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        indices.push(b0 + i, b0 + j, b1 + j, b0 + i, b1 + j, b1 + i);
+      }
+    }
+  } else {
+    for (const [u, v] of pts) positions.push(...to3d(u, v, -halfD));
+    for (const [u, v] of pts) positions.push(...to3d(u, v, halfD));
+    for (let i = 1; i < n - 1; i++) {
+      indices.push(0, i + 1, i);
+      indices.push(n, n + i, n + i + 1);
+    }
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      indices.push(i, j, n + j, i, n + j, n + i);
+    }
   }
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    indices.push(i, j, n + j, i, n + j, n + i);
-  }
+  positions = rotatePositions(positions, prim.rotationDeg ?? [0, 0, 0]);
   return applyOffsetAndMirror({ positions, indices }, prim.offset ?? [0, 0, 0], prim.mirrorX ?? false);
+}
+
+function sampleCurve3d(
+  pts: Array<[number, number, number]>,
+  count: number,
+  closed: boolean,
+): Array<[number, number, number]> {
+  if (pts.length === 2 && !closed) {
+    return Array.from({ length: count }, (_, i) => {
+      const t = i / Math.max(1, count - 1);
+      return [
+        pts[0][0] + (pts[1][0] - pts[0][0]) * t,
+        pts[0][1] + (pts[1][1] - pts[0][1]) * t,
+        pts[0][2] + (pts[1][2] - pts[0][2]) * t,
+      ];
+    });
+  }
+  const padded = closed
+    ? [pts[pts.length - 1], ...pts, pts[0], pts[1]]
+    : [pts[0], ...pts, pts[pts.length - 1]];
+  const segs = closed ? pts.length : pts.length - 1;
+  const out: Array<[number, number, number]> = [];
+  for (let i = 0; i < count; i++) {
+    const u = (i / (closed ? count : Math.max(1, count - 1))) * segs;
+    const idx = Math.min(Math.floor(u), segs - 1);
+    const t = u - idx;
+    const a = padded[idx], b = padded[idx + 1], c = padded[idx + 2], d = padded[idx + 3];
+    out.push([
+      catmullRom(a[0], b[0], c[0], d[0], t),
+      catmullRom(a[1], b[1], c[1], d[1], t),
+      catmullRom(a[2], b[2], c[2], d[2], t),
+    ]);
+  }
+  return out;
+}
+
+function compileTube(prim: Extract<PrimitiveSpec, { kind: "tube" }>): RawGeometry {
+  const count = prim.tubularSegments ?? 24;
+  const radSeg = prim.radialSegments ?? 10;
+  const closed = prim.closed ?? false;
+  const samples = sampleCurve3d(prim.points3d, count, closed);
+  const nPts = samples.length;
+
+  const normalize = (v: [number, number, number]): [number, number, number] => {
+    const l = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / l, v[1] / l, v[2] / l];
+  };
+  const cross = (a: [number, number, number], b: [number, number, number]): [number, number, number] => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+  const dot = (a: [number, number, number], b: [number, number, number]) =>
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+  const tangents: Array<[number, number, number]> = [];
+  for (let i = 0; i < nPts; i++) {
+    const p0 = closed ? samples[(i - 1 + nPts) % nPts] : samples[Math.max(0, i - 1)];
+    const p1 = closed ? samples[(i + 1) % nPts] : samples[Math.min(nPts - 1, i + 1)];
+    tangents.push(normalize([p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]));
+  }
+
+  const ref: [number, number, number] = Math.abs(tangents[0][1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let normal = normalize(cross(tangents[0], ref));
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i < nPts; i++) {
+    const t = tangents[i];
+    if (i > 0) {
+      const pt = tangents[i - 1];
+      const ax = cross(pt, t);
+      const axLen = Math.hypot(ax[0], ax[1], ax[2]);
+      if (axLen > 1e-7) {
+        const ang = Math.acos(Math.max(-1, Math.min(1, dot(pt, t))));
+        const k = normalize(ax);
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const kDotN = dot(k, normal);
+        const kCrossN = cross(k, normal);
+        normal = [
+          normal[0] * ca + kCrossN[0] * sa + k[0] * kDotN * (1 - ca),
+          normal[1] * ca + kCrossN[1] * sa + k[1] * kDotN * (1 - ca),
+          normal[2] * ca + kCrossN[2] * sa + k[2] * kDotN * (1 - ca),
+        ];
+      }
+      const nDotT = dot(normal, t);
+      normal = normalize([normal[0] - t[0] * nDotT, normal[1] - t[1] * nDotT, normal[2] - t[2] * nDotT]);
+    }
+    const binormal = cross(t, normal);
+    for (let k = 0; k < radSeg; k++) {
+      const a = (2 * Math.PI * k) / radSeg;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      positions.push(
+        samples[i][0] + prim.radius * (ca * normal[0] + sa * binormal[0]),
+        samples[i][1] + prim.radius * (ca * normal[1] + sa * binormal[1]),
+        samples[i][2] + prim.radius * (ca * normal[2] + sa * binormal[2]),
+      );
+    }
+  }
+
+  const limit = closed ? nPts : nPts - 1;
+  for (let i = 0; i < limit; i++) {
+    const b0 = i * radSeg;
+    const b1 = ((i + 1) % nPts) * radSeg;
+    for (let k = 0; k < radSeg; k++) {
+      const kn = (k + 1) % radSeg;
+      indices.push(b0 + k, b0 + kn, b1 + kn, b0 + k, b1 + kn, b1 + k);
+    }
+  }
+
+  if (!closed) {
+    const c0 = positions.length / 3;
+    positions.push(...samples[0]);
+    const c1 = positions.length / 3;
+    positions.push(...samples[nPts - 1]);
+    const lastBase = (nPts - 1) * radSeg;
+    for (let k = 0; k < radSeg; k++) {
+      const kn = (k + 1) % radSeg;
+      indices.push(c0, kn, k);
+      indices.push(c1, lastBase + k, lastBase + kn);
+    }
+  }
+
+  const primary = { positions, indices };
+  const hasNonZeroX = prim.points3d.some((p) => Math.abs(p[0]) > 1e-4);
+  return applyOffsetAndMirror(primary, [0, 0, 0], Boolean(prim.mirrorX && hasNonZeroX));
+}
+
+function compileLathe(prim: Extract<PrimitiveSpec, { kind: "lathe" }>): RawGeometry {
+  const raw = revolveProfileY(prim.profile2d, prim.sections ?? 24);
+  const axis = prim.axis ?? "y";
+  let positions = raw.positions;
+  if (axis === "x") {
+    positions = transformPositions(positions, (x, y, z) => [-y, x, z]);
+  } else if (axis === "z") {
+    positions = transformPositions(positions, (x, y, z) => [x, -z, y]);
+  }
+  positions = rotatePositions(positions, prim.rotationDeg ?? [0, 0, 0]);
+  return applyOffsetAndMirror({ positions, indices: raw.indices }, prim.offset ?? [0, 0, 0], prim.mirrorX ?? false);
 }
 
 function explodeFlatNormals(geom: RawGeometry): {
@@ -579,6 +824,10 @@ export function buildGlbFromMeshSpec(
         appendGeometry(lipGeom, compiledWheels.lips);
       } else if (prim.kind === "extrude") {
         appendGeometry(geom, compileExtrude(prim));
+      } else if (prim.kind === "tube") {
+        appendGeometry(geom, compileTube(prim));
+      } else if (prim.kind === "lathe") {
+        appendGeometry(geom, compileLathe(prim));
       } else if (prim.kind === "box") {
         appendGeometry(geom, compileBox(prim.size, prim.offset, prim.rotationDeg, prim.mirrorX));
       } else if (prim.kind === "cylinder") {

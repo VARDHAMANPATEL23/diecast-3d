@@ -137,4 +137,66 @@ describe("TypeScript GLB meshBuilder", () => {
     const gltf = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLen)).trim());
     expect(gltf.nodes.map((n: { name: string }) => n.name)).toEqual(["body", "wheels", "wheels_rim", "trim"]);
   });
+
+  it("compiles beveled extrude, swept tube paths, and lathe nozzles cleanly", () => {
+    const spec: DiecastMeshSpec = {
+      name: "CAD Tube Lathe Demo",
+      casting: "Demo",
+      modelNumber: "CAD02",
+      dimensionsMm: { length: 68, width: 32, height: 24 },
+      parts: [
+        {
+          name: "body",
+          recolorable: true,
+          material: { baseColorHex: "#20242a", metallic: 0.4, roughness: 0.55 },
+          primitives: [
+            {
+              kind: "extrude",
+              axis: "x",
+              points2d: [[-30, 4], [20, 4], [18, 18], [-28, 14]],
+              depth: 18,
+              bevelSize: 0.5,
+              rotationDeg: [0, 0, 0],
+              offset: [0, 0, 0],
+            },
+          ],
+        },
+        {
+          name: "trim",
+          recolorable: false,
+          material: { baseColorHex: "#cfd4da", metallic: 0.9, roughness: 0.2 },
+          primitives: [
+            {
+              kind: "tube",
+              points3d: [
+                [4.2, 4.0, 22],
+                [4.6, 5.5, 28],
+                [5.0, 8.2, 33],
+              ],
+              radius: 0.9,
+              tubularSegments: 16,
+              radialSegments: 8,
+              mirrorX: true,
+            },
+            {
+              kind: "lathe",
+              axis: "z",
+              profile2d: [[2.5, -2], [1.9, 1], [1.2, 3]],
+              offset: [0, 9, 31],
+              sections: 18,
+            },
+          ],
+        },
+      ],
+    };
+    const { glb } = buildGlbFromMeshSpec(spec, "cad-ts-demo", 0);
+    const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+    expect(view.getUint32(0, true)).toBe(0x46546c67);
+    const jsonLen = view.getUint32(12, true);
+    const gltf = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLen)).trim());
+    expect(gltf.nodes.map((n: { name: string }) => n.name)).toEqual(["body", "trim"]);
+    const trimAccessor = gltf.accessors[gltf.meshes[1].primitives[0].attributes.POSITION];
+    expect(trimAccessor.max[0] - trimAccessor.min[0]).toBeGreaterThan(0.008);
+    expect(trimAccessor.max[2]).toBeGreaterThan(0.03);
+  });
 });

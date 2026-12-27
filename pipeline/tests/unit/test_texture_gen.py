@@ -126,3 +126,25 @@ def test_build_mesh_embeds_pbr_textures_and_clamps_chassis(tmp_path: Path) -> No
     # Verify UVs span into the bottom baseplate quadrant (u >= 0.52, v <= 0.32) as well as top/side zones
     uvs = body_geom.visual.uv
     assert uvs[:, 1].min() < 0.35 and uvs[:, 1].max() > 0.68
+
+
+def test_generate_car_pbr_textures_lifts_matte_stealth_and_draws_seams(tmp_path: Path) -> None:
+    livery = LiverySpec(
+        bodyColorHex="#111214",
+        roofColorHex=None,
+        accentColorHex="#b81d2e",
+        windowTintHex="#b81d2e",
+        sideWindowStyle="slit",
+        windshieldStyle="canopy",
+        sideBadgeText="",
+        frontBadgeText="",
+        hasSunroof=False,
+        paintFinish="matte",
+        clearcoat=0.1,
+        aoStrength=0.85,
+    )
+    maps = generate_car_pbr_textures(livery=livery, out_dir=tmp_path, size=512)
+    base_arr = np.asarray(maps.base_color_img)
+    # Matte near-black #111214 should lift roof/body minimum brightness so seams/bevels read cleanly (>= 34)
+    assert int(base_arr[:150, :200, 0].mean()) >= 34
+    assert int(base_arr[:150, :200, 2].mean()) >= 42

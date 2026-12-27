@@ -134,13 +134,39 @@ class WheelSetPrimitive(BaseModel):
 
 
 class ExtrudeProfilePrimitive(BaseModel):
-    """2D profile extruded along X or Z (wings, splitters, chassis plates)."""
+    """2D profile extruded along X or Z (wings, splitters, stealth armor plates, chassis)."""
 
     kind: Literal["extrude"]
     axis: Literal["x", "z"] = "x"
     points2d: list[tuple[float, float]] = Field(min_length=3)
     depth: float = Field(gt=0.05)
+    bevelSize: float = Field(default=0.0, ge=0.0, le=2.0)
     offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    rotationDeg: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    mirrorX: bool = False
+
+
+class TubePrimitive(BaseModel):
+    """Smooth cubic spline tube along 3D points (curved bumpers, exhausts, wheelie bars, suspension struts)."""
+
+    kind: Literal["tube"]
+    points3d: list[tuple[float, float, float]] = Field(min_length=2)
+    radius: float = Field(gt=0.05)
+    tubularSegments: int = Field(default=24, ge=4, le=72)
+    radialSegments: int = Field(default=10, ge=5, le=24)
+    closed: bool = False
+    mirrorX: bool = False
+
+
+class LathePrimitive(BaseModel):
+    """Revolved 2D profile (radius, axial_y) for jet nozzles, headlight bowls, intake trumpets, hubs."""
+
+    kind: Literal["lathe"]
+    profile2d: list[tuple[float, float]] = Field(min_length=2)
+    axis: Literal["x", "y", "z"] = "z"
+    offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    rotationDeg: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    sections: int = Field(default=28, ge=8, le=48)
     mirrorX: bool = False
 
 
@@ -180,6 +206,8 @@ PrimitiveSpec = Annotated[
     LoftPrimitive
     | WheelSetPrimitive
     | ExtrudeProfilePrimitive
+    | TubePrimitive
+    | LathePrimitive
     | BoxPrimitive
     | CylinderPrimitive
     | RawMeshPrimitive,

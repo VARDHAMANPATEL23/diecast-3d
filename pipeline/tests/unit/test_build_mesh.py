@@ -370,3 +370,101 @@ def test_build_mesh_empty_geometry_leaves_existing_entry_intact(tmp_path: Path) 
             library_dir=lib,
         )
     assert (target / "manifest.json").read_text() == "ORIGINAL"
+
+
+def test_build_mesh_compiles_tube_lathe_and_beveled_extrude(tmp_path: Path) -> None:
+    spec = DiecastMeshSpec.model_validate(
+        {
+            "name": "CAD Primitives Demo",
+            "casting": "Demo",
+            "modelNumber": "CAD01",
+            "dimensionsMm": {"length": 64.0, "width": 28.0, "height": 26.0},
+            "parts": [
+                {
+                    "name": "body",
+                    "recolorable": True,
+                    "material": {"baseColorHex": "#d0312d", "metallic": 0.45, "roughness": 0.25},
+                    "primitives": [
+                        {
+                            "kind": "loft",
+                            "creased": False,
+                            "stations": [
+                                {"z": -28.0, "halfWidthBottom": 11.0, "halfWidthBelt": 12.8, "halfWidthTop": 10.2, "yBottom": 3.0, "yBelt": 14.0, "yTop": 24.0, "crown": 1.2},
+                                {"z": 24.0, "halfWidthBottom": 11.2, "halfWidthBelt": 12.8, "halfWidthTop": 10.4, "yBottom": 3.0, "yBelt": 14.0, "yTop": 24.0, "crown": 1.2},
+                            ],
+                        },
+                        {
+                            "kind": "extrude",
+                            "axis": "x",
+                            "points2d": [[20.0, 22.0], [29.0, 26.5], [28.0, 28.0], [19.0, 24.0]],
+                            "depth": 22.0,
+                            "bevelSize": 0.45,
+                            "rotationDeg": [0.0, 0.0, 0.0],
+                            "offset": [0.0, 0.0, 0.0],
+                        },
+                    ],
+                },
+                {
+                    "name": "trim",
+                    "recolorable": False,
+                    "material": {"baseColorHex": "#dfe4e9", "metallic": 0.9, "roughness": 0.18},
+                    "primitives": [
+                        {
+                            "kind": "tube",
+                            "points3d": [
+                                [4.5, 4.0, 20.0],
+                                [4.8, 5.2, 26.0],
+                                [5.2, 8.2, 31.0],
+                            ],
+                            "radius": 0.95,
+                            "tubularSegments": 18,
+                            "radialSegments": 10,
+                            "mirrorX": True,
+                        },
+                        {
+                            "kind": "lathe",
+                            "axis": "z",
+                            "profile2d": [[2.8, -2.0], [2.4, 0.0], [1.6, 3.0], [0.8, 3.2]],
+                            "offset": [0.0, 9.0, 29.0],
+                            "sections": 20,
+                        },
+                    ],
+                },
+                {
+                    "name": "wheels",
+                    "recolorable": False,
+                    "material": {"baseColorHex": "#141619", "metallic": 0.1, "roughness": 0.85},
+                    "primitives": [
+                        {
+                            "kind": "wheel_set",
+                            "frontZ": -16.0,
+                            "rearZ": 14.0,
+                            "trackHalfWidth": 10.5,
+                            "frontRadius": 5.0,
+                            "rearRadius": 5.4,
+                            "frontWidth": 4.2,
+                            "rearWidth": 4.8,
+                        }
+                    ],
+                },
+            ],
+        }
+    )
+
+    run_build_mesh(
+        spec=spec,
+        slug="cad-demo",
+        source_photo_count=0,
+        work_dir=tmp_path / "work",
+        library_dir=tmp_path / "library",
+    )
+    scene = trimesh.load(tmp_path / "library" / "cad-demo" / "model.glb", force="scene")
+    assert "body" in scene.geometry
+    assert "trim" in scene.geometry
+    # Trim includes mirrored tubular exhausts (X spanning +/- > 8 mm) + z-aligned turbine lathe (Z > 25 mm)
+    trim_bounds_mm = scene.geometry["trim"].bounds * 1000.0
+    assert (trim_bounds_mm[1][0] - trim_bounds_mm[0][0]) > 9.0
+    assert trim_bounds_mm[1][2] > 28.0
+    # Model is grounded at y=0
+    min_y = min(geom.bounds[0][1] for geom in scene.geometry.values())
+    assert abs(min_y) < 1e-4
