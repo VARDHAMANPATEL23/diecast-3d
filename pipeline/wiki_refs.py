@@ -1,6 +1,7 @@
 """Fetch external casting reference photographs from Hot Wheels Wiki and online web search."""
 
 import html
+import http.client
 import io
 import json
 import re
@@ -142,7 +143,17 @@ def _fetch_wiki_image_urls(name: str | None, model_number: str | None) -> list[s
 
 def _download_image(url: str, dest: Path, min_side: int = 64, timeout: int = 8) -> bool:
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        parsed = urllib.parse.urlsplit(url)
+        safe_url = urllib.parse.urlunsplit(
+            (
+                parsed.scheme,
+                parsed.netloc,
+                urllib.parse.quote(parsed.path, safe="/%:@!$&'()*+,;="),
+                urllib.parse.quote(parsed.query, safe="=&%:@!$'()*+,;/"),
+                "",
+            )
+        )
+        req = urllib.request.Request(safe_url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read()
         is_webp = raw.startswith(WEBP_RIFF) and WEBP_TAG in raw[:16]
@@ -163,7 +174,7 @@ def _download_image(url: str, dest: Path, min_side: int = 64, timeout: int = 8) 
             dest.parent.mkdir(parents=True, exist_ok=True)
             rgb.save(dest, format="JPEG", quality=90)
         return True
-    except (OSError, UnidentifiedImageError, ValueError):
+    except (OSError, UnidentifiedImageError, ValueError, http.client.HTTPException):
         return False
 
 

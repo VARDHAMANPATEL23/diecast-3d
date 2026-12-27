@@ -39,6 +39,12 @@ class GeminiProvider:
     def _build_contents(self, prompt: str, photo_paths: list[Path]) -> list[Any]:
         contents: list[Any] = [prompt]
         for path in photo_paths:
+            label = (
+                "Online casting reference (3D shape/angles only; do not override user photo colors):"
+                if "refs" in path.parts
+                else "User-uploaded photo (AUTHORITATIVE exact colorway, decals, and tint):"
+            )
+            contents.append(label)
             contents.append(
                 types.Part.from_bytes(
                     data=path.read_bytes(),

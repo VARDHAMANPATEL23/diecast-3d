@@ -133,6 +133,22 @@ def inspect_mesh_spec_quality(spec: DiecastMeshSpec) -> list[str]:
                 if part.name.lower() == "body" and prim.axis == "x" and not prim.mirrorX and abs(prim.offset[2]) > 3.0:
                     issues.append("'body' extruded rear spoiler has non-zero Z offset shifting it forward into the roof; put exact Z coordinates in points2d and keep offset=[0, 0, 0].")
                     break
+                if part.name.lower() == "body" and prim.axis == "x" and not prim.mirrorX and min_u >= 12.0 and prim.depth >= 14.0 and "kombi" not in title_low:
+                    max_v = max((pt[1] for pt in prim.points2d), default=0.0)
+                    if (max_v - min_v) > 5.0:
+                        issues.append(f"Rear wing 'extrude' in 'body' is a thick solid block ({max_v - min_v:.1f}mm tall); sculpt a thin cantilevered airfoil blade (thickness <= 3.5mm at y >= 19mm) with open space beneath it supported by slim mirrored endplates.")
+                        break
+                if part.name.lower() == "trim" and prim.axis == "z" and main_loft.stations:
+                    min_body_z = min(s.z for s in main_loft.stations)
+                    max_trim_z = prim.offset[2] + prim.depth * 0.5
+                    max_v_trim = max((pt[1] for pt in prim.points2d), default=0.0)
+                    min_v_trim = min((pt[1] for pt in prim.points2d), default=0.0)
+                    if prim.offset[2] < min_body_z and max_trim_z < min_body_z - 0.15:
+                        issues.append(f"Front splitter/chin 'extrude' in 'trim' floats disconnected ahead of the nose (rear edge {max_trim_z:.1f}mm vs nose {min_body_z:.1f}mm); extend depth or shift offset[2] backward so it meets the front bumper flush.")
+                        break
+                    if prim.offset[2] <= min_body_z + 4.0 and (max_v_trim - min_v_trim) > 4.2:
+                        issues.append(f"Front splitter in 'trim' is too tall ({max_v_trim - min_v_trim:.1f}mm, looking like a snowplow wall); flatten it to a low ground-hugging horizontal blade (y in [1.0..3.2], height <= 2.5mm).")
+                        break
 
     # Catch occluded glass canopy buried inside secondary body lofts
     glass_part = next((p for p in spec.parts if p.name.lower() == "glass"), None)

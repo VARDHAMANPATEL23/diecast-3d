@@ -172,6 +172,14 @@ def _draw_side_flank(
             sb = bd.textbbox((0, 0), sub_txt, font=font_small)
             sw, sh = sb[2] - sb[0], sb[3] - sb[1]
             bd.text((ring_x - sw // 2 - sb[0], cy - sh // 2 - sb[1]), sub_txt, fill=body_rgb, font=font_small)
+        elif livery.headlightStyle == "bar":
+            # Clean motorsport stencil lettering directly on the flank (e.g. "FORD 150")
+            font_big = _load_font(max(12, int(52 * s)))
+            label = f"{main_txt} {sub_txt}".strip()[:11]
+            tb = bd.textbbox((0, 0), label, font=font_big)
+            tw, th = tb[2] - tb[0], tb[3] - tb[1]
+            tx = map_x(0.40 if front_on_right else 0.42)
+            bd.text((tx - tw // 2 - tb[0], cy - th // 2 - tb[1]), label, fill=accent_rgb, font=font_big)
         else:
             bd.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=accent_rgb)
             irx, iry = max(8, rx - int(9 * aspect_comp * s)), max(8, ry - int(9 * s))
@@ -320,6 +328,13 @@ def generate_car_pbr_textures(
             ad.ellipse([hx - hr - int(3 * s), hy - hr - int(3 * s), hx + hr + int(3 * s), hy + hr + int(3 * s)], outline=(140, 140, 140), width=max(1, int(3 * s)))
             tx, ty, tr = hx, fy0 + int(198 * s), int(12 * s)
             bd.ellipse([tx - tr, ty - tr, tx + tr, ty + tr], fill=(232, 122, 32), outline=accent_rgb, width=max(1, int(2 * s)))
+    elif livery.headlightStyle == "bar":
+        for hx in (fx0 + int(94 * s), fx0 + int(418 * s)):
+            hx_w, hy_h = int(42 * s), int(38 * s)
+            hy = fy0 + int(218 * s)
+            bd.rounded_rectangle([hx - hx_w, hy - hy_h, hx + hx_w, hy + hy_h], radius=int(6 * s), fill=window_rgb, outline=(36, 40, 44), width=max(2, int(4 * s)))
+            for slat in (-18, 0, 18):
+                bd.line([(hx + int(slat * s), hy - hy_h + int(6 * s)), (hx + int(slat * s), hy + hy_h - int(6 * s))], fill=(26, 30, 36), width=max(2, int(4 * s)))
     if livery.frontBadgeText.strip():
         bx, by = fx0 + half // 2, fy0 + int(208 * s)
         br = int(34 * s)
@@ -336,10 +351,13 @@ def generate_car_pbr_textures(
     rx0, ry0 = 0, r2
     if livery.roofColorHex:
         bd.rectangle([rx0, ry0, half - 1, ry0 + int(22 * s)], fill=roof_rgb)
-    if livery.taillightStyle == "bar" and not livery.frontBadgeText:
-        bd.rectangle([rx0 + int(110 * s), ry0 + int(140 * s), rx0 + half - int(110 * s), size - int(55 * s)], fill=(22, 24, 28))
+    if livery.taillightStyle == "bar" and livery.windshieldStyle != "split":
+        bd.rectangle([rx0 + int(96 * s), ry0 + int(170 * s), rx0 + half - int(96 * s), size - int(42 * s)], fill=(26, 28, 34))
+        for gx in range(rx0 + int(124 * s), rx0 + half - int(118 * s), max(10, int(44 * s))):
+            bd.line([(gx, ry0 + int(186 * s)), (gx, size - int(44 * s))], fill=(48, 52, 60), width=max(2, int(6 * s)))
+        bd.rectangle([rx0 + int(52 * s), ry0 + int(134 * s), rx0 + half - int(52 * s), ry0 + int(156 * s)], fill=(195, 28, 34))
         for tx in (rx0 + int(76 * s), rx0 + int(436 * s)):
-            bd.rectangle([tx - int(32 * s), ry0 + int(200 * s), tx + int(32 * s), ry0 + int(220 * s)], fill=(190, 26, 32))
+            bd.rectangle([tx - int(32 * s), ry0 + int(130 * s), tx + int(32 * s), ry0 + int(162 * s)], fill=(220, 32, 38))
     else:
         ex_l, ex_r = rx0 + int(90 * s), rx0 + int(422 * s)
         ex_t, ex_b = ry0 + int(112 * s), size - int(38 * s)
