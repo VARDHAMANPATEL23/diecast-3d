@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { apiUrl, buildAiHeaders } from "@/lib/aiSettings";
 import type { OcrExtractionResult } from "@/lib/gemini";
 
 interface SearchBoxProps {
@@ -33,10 +34,14 @@ export function SearchBox({ initialQuery = "", onSearch, loading = false }: Sear
     try {
       const form = new FormData();
       form.append("image", file);
-      const res = await fetch("/api/ocr", { method: "POST", body: form });
+      const res = await fetch(apiUrl("/api/ocr"), {
+        method: "POST",
+        headers: buildAiHeaders(),
+        body: form,
+      });
       const data = await res.json();
       if (!res.ok) {
-        setOcrError(data.error || "Could not read photo.");
+        setOcrError(data.error || data.detail || "Could not read photo.");
         return;
       }
       setOcrResult(data);

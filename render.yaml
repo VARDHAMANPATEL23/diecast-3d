@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: diecast-3d-backend
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r pipeline/requirements.txt
+    startCommand: uvicorn pipeline.server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    disk:
+      name: diecast-library
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: LIBRARY_DIR
+        value: /var/data/library
+      - key: WORK_DIR
+        value: /tmp/work
+      - key: ALLOW_SERVER_DEMO_KEY
+        value: "false"
+      - key: ALLOWED_ORIGINS
+        sync: false

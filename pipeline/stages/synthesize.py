@@ -2,9 +2,9 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 from pipeline.errors import StageError
-from pipeline.gemini_client import GeminiClient
 from pipeline.schema import (
     BoxPrimitive,
     CarAnalysis,
@@ -151,18 +151,18 @@ def inspect_mesh_spec_quality(spec: DiecastMeshSpec) -> list[str]:
 
 
 def run_synthesize(
-    client: GeminiClient,
+    client: Any,
     slug: str,
     analysis: CarAnalysis,
     photo_paths: list[Path],
     work_dir: Path,
 ) -> DiecastMeshSpec:
-    """Call Gemini to synthesize a multi-part DiecastMeshSpec."""
+    """Call multimodal vision provider to synthesize a multi-part DiecastMeshSpec."""
     spec = client.synthesize_mesh(analysis=analysis, photo_paths=photo_paths)
     if not spec.parts:
-        raise StageError("synthesize", "Gemini returned 0 mesh parts.")
+        raise StageError("synthesize", "AI provider returned 0 mesh parts.")
 
-    if isinstance(client, GeminiClient):
+    if isinstance(getattr(client, "provider_name", None), str) and hasattr(client, "repair_mesh_spec"):
         issues = inspect_mesh_spec_quality(spec)
         if issues:
             repaired = client.repair_mesh_spec(

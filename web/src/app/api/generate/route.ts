@@ -48,11 +48,18 @@ export async function POST(request: Request): Promise<NextResponse> {
       photos.push(...refs);
     }
 
-    const spec = await generateCarMeshSpec({
-      name: name || undefined,
-      modelNumber: modelNumber || undefined,
-      photos,
-    });
+    const spec = await generateCarMeshSpec(
+      {
+        name: name || undefined,
+        modelNumber: modelNumber || undefined,
+        photos,
+      },
+      {
+        provider: request.headers.get("x-ai-provider") || undefined,
+        model: request.headers.get("x-ai-model") || undefined,
+        apiKey: request.headers.get("x-ai-api-key") || undefined,
+      },
+    );
     const { glb, manifest } = buildGlbFromMeshSpec(spec, slug, photos.length);
     writeLibraryModelAtomic(slug, manifest, glb);
 

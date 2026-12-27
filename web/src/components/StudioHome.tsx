@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { CarManifest } from "@/lib/library";
 import type { WikiSearchResult } from "@/lib/wiki";
+import { apiUrl } from "@/lib/aiSettings";
 import { CloudGenerator } from "@/components/CloudGenerator";
 import {
   ColorPicker,
@@ -57,10 +58,10 @@ export function StudioHome({ initialModels }: StudioHomeProps) {
     setSearching(true);
     setWikiError(null);
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+      const res = await fetch(apiUrl(`/api/search?q=${encodeURIComponent(query)}`));
       const data = await res.json();
       if (!res.ok) {
-        setWikiError(data.error || "Hot Wheels Wiki is unavailable.");
+        setWikiError(data.error || data.detail || "Hot Wheels Wiki is unavailable.");
         setWikiResults([]);
         return;
       }
@@ -192,7 +193,7 @@ export function StudioHome({ initialModels }: StudioHomeProps) {
             <div data-reveal style={{ ["--i" as string]: 3 }}>
               <Viewer
                 key={featuredModel?.slug ?? "none"}
-                glbUrl={featuredModel ? `/api/models/${featuredModel.slug}/glb` : null}
+                glbUrl={featuredModel ? apiUrl(`/api/models/${featuredModel.slug}/glb`) : null}
                 parts={featuredModel?.parts ?? []}
                 selectedColors={selectedColors}
                 finishSettings={finishSettings}

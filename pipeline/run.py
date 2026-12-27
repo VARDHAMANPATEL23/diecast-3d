@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pipeline.config import STAGE_ORDER, PipelineConfig
 from pipeline.errors import InputError, StageError
-from pipeline.gemini_client import GeminiClient
+from pipeline.providers.base import Vision3DProvider, create_provider
 from pipeline.schema import CarAnalysis, DiecastMeshSpec, Manifest
 from pipeline.stages.analyze import run_analyze
 from pipeline.stages.build_mesh import run_build_mesh
@@ -58,14 +58,18 @@ def run_pipeline(
             )
         photo_paths = [*photo_paths, *existing_refs]
 
-    client: GeminiClient | None = None
+    client: Vision3DProvider | None = None
     if need_gemini:
         try:
-            client = GeminiClient(api_key=cfg.api_key or "", model=cfg.model)
+            client = create_provider(
+                provider=cfg.provider,
+                api_key=cfg.api_key or "",
+                model=cfg.model,
+            )
         except Exception as exc:
             if isinstance(exc, StageError):
                 raise
-            raise StageError("gemini", str(exc)) from exc
+            raise StageError("provider", str(exc)) from exc
 
     # Stage 2: analyze
     analyze_done = stage_root / "analyze" / "analysis.json"

@@ -21,6 +21,8 @@ def build_parser() -> argparse.ArgumentParser:
     build_cmd.add_argument("--from", dest="from_stage", choices=STAGE_ORDER, default="validate")
     build_cmd.add_argument("--work", type=Path, default=Path("work"))
     build_cmd.add_argument("--library", type=Path, default=Path("library"))
+    build_cmd.add_argument("--provider", type=str, default="gemini", choices=["gemini", "openai", "anthropic", "xai"])
+    build_cmd.add_argument("--model", type=str, default=None, help="Optional provider model override")
     return parser
 
 
@@ -32,7 +34,12 @@ def main(argv: list[str] | None = None) -> int:
         return int(exc.code) if isinstance(exc.code, int) else 2
 
     if args.command == "build":
-        cfg = PipelineConfig.from_env(work_dir=args.work, library_dir=args.library)
+        cfg = PipelineConfig.from_env(
+            work_dir=args.work,
+            library_dir=args.library,
+            provider=args.provider,
+            model=args.model,
+        )
         try:
             manifest = run_pipeline(
                 slug=args.slug,

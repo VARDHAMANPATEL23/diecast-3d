@@ -14,6 +14,12 @@ export interface UploadedPhotoInput {
   mimeType: ImageMimeType;
 }
 
+export interface ProviderOverride {
+  provider?: string;
+  model?: string;
+  apiKey?: string;
+}
+
 const OCR_SYSTEM_PROMPT = `You read Hot Wheels / diecast car packaging cards and loose diecast cars.
 Extract visible text lines, the casting/car name, and any product/model number (such as JJL13-N7C5, FYB42, HKG51).`;
 
@@ -126,20 +132,109 @@ const MESH_SPEC_RESPONSE_SCHEMA = {
 
 const FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.8-flash"];
 
-function createClient(): GoogleGenAI {
-  const apiKey = getGeminiApiKey();
+function createClient(overrideKey?: string): GoogleGenAI {
+  const apiKey = overrideKey?.trim() || getGeminiApiKey();
   if (!apiKey) {
-    throw new Error("GEMINI_API_KEY (or GEMINI_API) is not configured on the server.");
+    throw new Error("API key is not configured for Gemini.");
   }
   return new GoogleGenAI({ apiKey, httpOptions: { timeout: 45_000 } });
+}
+
+function stripJsonFences(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("```")) return trimmed;
+  return trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+}
+
+async function callOpenAICompatible(opts: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+  userText: string;
+  photos: UploadedPhotoInput[];
+}): Promise<string> {
+  const content: Array<Record<string, unknown>> = [
+    { type: "text", text: opts.userText },
+    ...opts.photos.map((p) => ({
+      type: "image_url",
+      image_url: { url: `data:${p.mimeType};base64,${Buffer.from(p.bytes).toString("base64")}` },
+    })),
+  ];
+  const res = await fetch(`${opts.baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${opts.apiKey}`,
+    },
+    body: JSON.stringify({
+      model: opts.model,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: `${opts.systemPrompt}\nRespond ONLY with valid JSON.` },
+        { role: "user", content },
+      ],
+    }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  if (!res.ok) {
+    throw new Error(`Provider HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  const text = data.choices?.[0]?.message?.content;
+  if (!text) throw new Error("Provider returned an empty response.");
+  return stripJsonFences(text);
+}
+
+async function callAnthropic(opts: {
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+  userText: string;
+  photos: UploadedPhotoInput[];
+}): Promise<string> {
+  const content: Array<Record<string, unknown>> = [
+    ...opts.photos.map((p) => ({
+      type: "image",
+      source: {
+        type: "base64",
+        media_type: p.mimeType,
+        data: Buffer.from(p.bytes).toString("base64"),
+      },
+    })),
+    { type: "text", text: `${opts.userText}\nRespond ONLY with valid JSON.` },
+  ];
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": opts.apiKey,
+      "anthropic-version": "2023-06-01",
+    },
+    body: JSON.stringify({
+      model: opts.model,
+      max_tokens: 4096,
+      system: opts.systemPrompt,
+      messages: [{ role: "user", content }],
+    }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  if (!res.ok) {
+    throw new Error(`Anthropic HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };
+  const text = data.content?.find((b) => b.type === "text")?.text;
+  if (!text) throw new Error("Anthropic returned an empty response.");
+  return stripJsonFences(text);
 }
 
 async function generateWithFallback(
   ai: GoogleGenAI,
   contents: Array<string | Part>,
   config: Record<string, unknown>,
+  preferredModel?: string,
 ): Promise<string> {
-  const preferred = getGeminiModel();
+  const preferred = preferredModel?.trim() || getGeminiModel();
   const candidates = [preferred, ...FALLBACK_MODELS.filter((m) => m !== preferred)];
   let lastErr: unknown;
   for (const model of candidates) {
@@ -171,6 +266,7 @@ function toInlinePart(photo: UploadedPhotoInput): Part {
 export async function extractCarFromPhoto(
   bytes: Uint8Array,
   mimeType: ImageMimeType,
+  override?: ProviderOverride,
 ): Promise<OcrExtractionResult> {
   if (process.env.NODE_ENV === "test" && process.env.GEMINI_STUB_MODE === "1") {
     return {
@@ -180,28 +276,55 @@ export async function extractCarFromPhoto(
     };
   }
 
-  const ai = createClient();
-  const text = await generateWithFallback(
-    ai,
-    [
-      toInlinePart({ bytes, mimeType }),
-      "Read the diecast packaging or car photo and return candidate text lines, detectedName, and detectedModelNumber.",
-    ],
-    {
-      systemInstruction: OCR_SYSTEM_PROMPT,
-      responseMimeType: "application/json",
-      responseJsonSchema: {
-        type: Type.OBJECT,
-        properties: {
-          candidateLines: { type: Type.ARRAY, items: { type: Type.STRING } },
-          detectedName: { type: Type.STRING, nullable: true },
-          detectedModelNumber: { type: Type.STRING, nullable: true },
+  const provider = (override?.provider || "gemini").toLowerCase();
+  const prompt =
+    "Read the diecast packaging or car photo and return JSON with candidateLines (string[]), detectedName (string|null), and detectedModelNumber (string|null).";
+
+  let rawText: string;
+  if (provider === "openai" || provider === "xai") {
+    const apiKey = override?.apiKey?.trim();
+    if (!apiKey) throw new Error(`API key required for provider '${provider}'.`);
+    rawText = await callOpenAICompatible({
+      baseUrl: provider === "xai" ? "https://api.x.ai/v1" : "https://api.openai.com/v1",
+      apiKey,
+      model: override?.model?.trim() || (provider === "xai" ? "grok-2-vision-1212" : "gpt-4.1"),
+      systemPrompt: OCR_SYSTEM_PROMPT,
+      userText: prompt,
+      photos: [{ bytes, mimeType }],
+    });
+  } else if (provider === "anthropic") {
+    const apiKey = override?.apiKey?.trim();
+    if (!apiKey) throw new Error("API key required for provider 'anthropic'.");
+    rawText = await callAnthropic({
+      apiKey,
+      model: override?.model?.trim() || "claude-sonnet-4-20250514",
+      systemPrompt: OCR_SYSTEM_PROMPT,
+      userText: prompt,
+      photos: [{ bytes, mimeType }],
+    });
+  } else {
+    const ai = createClient(override?.apiKey);
+    rawText = await generateWithFallback(
+      ai,
+      [toInlinePart({ bytes, mimeType }), prompt],
+      {
+        systemInstruction: OCR_SYSTEM_PROMPT,
+        responseMimeType: "application/json",
+        responseJsonSchema: {
+          type: Type.OBJECT,
+          properties: {
+            candidateLines: { type: Type.ARRAY, items: { type: Type.STRING } },
+            detectedName: { type: Type.STRING, nullable: true },
+            detectedModelNumber: { type: Type.STRING, nullable: true },
+          },
+          required: ["candidateLines"],
         },
-        required: ["candidateLines"],
       },
-    },
-  );
-  const parsed = JSON.parse(text) as OcrExtractionResult;
+      override?.model,
+    );
+  }
+
+  const parsed = JSON.parse(rawText) as OcrExtractionResult;
   return {
     candidateLines: Array.isArray(parsed.candidateLines) ? parsed.candidateLines : [],
     detectedName: parsed.detectedName ?? null,
@@ -209,11 +332,14 @@ export async function extractCarFromPhoto(
   };
 }
 
-export async function generateCarMeshSpec(input: {
-  name?: string;
-  modelNumber?: string;
-  photos?: UploadedPhotoInput[];
-}): Promise<DiecastMeshSpec> {
+export async function generateCarMeshSpec(
+  input: {
+    name?: string;
+    modelNumber?: string;
+    photos?: UploadedPhotoInput[];
+  },
+  override?: ProviderOverride,
+): Promise<DiecastMeshSpec> {
   if (process.env.NODE_ENV === "test" && process.env.GEMINI_STUB_MODE === "1") {
     const label = input.name?.trim() || "Custom Diecast Car";
     return {
@@ -275,20 +401,51 @@ export async function generateCarMeshSpec(input: {
     };
   }
 
-  const ai = createClient();
   const photos = input.photos ?? [];
-  const contents: Array<string | Part> = [
-    ...photos.map(toInlinePart),
-    `Generate a detailed multi-part DiecastMeshSpec JSON for this diecast car.
+  const promptText = `Generate a detailed multi-part DiecastMeshSpec JSON for this diecast car.
 Name: ${input.name || "Identify from photos"}
 Model/Product Number: ${input.modelNumber || "Unknown"}
-Photos attached: ${photos.length}`,
-  ];
+Photos attached: ${photos.length}
+Return valid JSON matching: name, casting, modelNumber, dimensionsMm {length,width,height}, parts [{name,recolorable,material:{baseColorHex,metallic,roughness,opacity},primitives:[...]}].`;
 
-  const text = await generateWithFallback(ai, contents, {
-    systemInstruction: MESH_SYSTEM_PROMPT,
-    responseMimeType: "application/json",
-    responseJsonSchema: MESH_SPEC_RESPONSE_SCHEMA,
-  });
+  const provider = (override?.provider || "gemini").toLowerCase();
+  if (provider === "openai" || provider === "xai") {
+    const apiKey = override?.apiKey?.trim();
+    if (!apiKey) throw new Error(`API key required for provider '${provider}'.`);
+    const text = await callOpenAICompatible({
+      baseUrl: provider === "xai" ? "https://api.x.ai/v1" : "https://api.openai.com/v1",
+      apiKey,
+      model: override?.model?.trim() || (provider === "xai" ? "grok-2-vision-1212" : "gpt-4.1"),
+      systemPrompt: MESH_SYSTEM_PROMPT,
+      userText: promptText,
+      photos,
+    });
+    return JSON.parse(text) as DiecastMeshSpec;
+  }
+  if (provider === "anthropic") {
+    const apiKey = override?.apiKey?.trim();
+    if (!apiKey) throw new Error("API key required for provider 'anthropic'.");
+    const text = await callAnthropic({
+      apiKey,
+      model: override?.model?.trim() || "claude-sonnet-4-20250514",
+      systemPrompt: MESH_SYSTEM_PROMPT,
+      userText: promptText,
+      photos,
+    });
+    return JSON.parse(text) as DiecastMeshSpec;
+  }
+
+  const ai = createClient(override?.apiKey);
+  const contents: Array<string | Part> = [...photos.map(toInlinePart), promptText];
+  const text = await generateWithFallback(
+    ai,
+    contents,
+    {
+      systemInstruction: MESH_SYSTEM_PROMPT,
+      responseMimeType: "application/json",
+      responseJsonSchema: MESH_SPEC_RESPONSE_SCHEMA,
+    },
+    override?.model,
+  );
   return JSON.parse(text) as DiecastMeshSpec;
 }

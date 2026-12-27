@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { CarManifest } from "@/lib/library";
 import type { WikiCarDetails } from "@/lib/wiki";
+import { apiUrl } from "@/lib/aiSettings";
 import { CarDetails } from "@/components/CarDetails";
 import { CloudGenerator } from "@/components/CloudGenerator";
 import {
@@ -44,16 +45,18 @@ export function CarWorkspace({
   const [finishSettings, setFinishSettings] = useState<FinishSettings>(DEFAULT_FINISH_SETTINGS);
 
   const displayName = manifest?.name || wiki?.name || titleQuery || slug.replace(/-/g, " ");
-  const glbUrl = manifest ? `/api/models/${manifest.slug}/glb?v=${encodeURIComponent(manifest.createdAt)}` : null;
+  const glbUrl = manifest
+    ? apiUrl(`/api/models/${manifest.slug}/glb?v=${encodeURIComponent(manifest.createdAt)}`)
+    : null;
 
   const retryWiki = async () => {
     setWikiError(null);
     const target = titleQuery || manifest?.name || slug.replace(/-/g, " ");
     try {
-      const res = await fetch(`/api/search?title=${encodeURIComponent(target)}`);
+      const res = await fetch(apiUrl(`/api/search?title=${encodeURIComponent(target)}`));
       const data = await res.json();
       if (!res.ok) {
-        setWikiError(data.error || "Hot Wheels Wiki is unavailable.");
+        setWikiError(data.error || data.detail || "Hot Wheels Wiki is unavailable.");
         return;
       }
       setWiki(data.car ?? null);

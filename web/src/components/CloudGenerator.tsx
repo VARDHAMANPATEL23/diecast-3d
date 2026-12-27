@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { AiProviderSettingsPanel } from "@/components/AiProviderSettings";
+import { apiUrl, buildAiHeaders } from "@/lib/aiSettings";
 import type { CarManifest } from "@/lib/library";
 
 interface CloudGeneratorProps {
@@ -30,7 +32,7 @@ export function CloudGenerator({
     e.preventDefault();
     setBusy(true);
     setError(null);
-    setStatus("Sending casting & photos to Gemini API...");
+    setStatus("Sending casting & photos to cloud AI pipeline...");
     try {
       const form = new FormData();
       if (name.trim()) form.append("name", name.trim());
@@ -40,24 +42,53 @@ export function CloudGenerator({
         form.append("photos", f);
       }
 
-      const res = await fetch("/api/generate", {
+      const res = await fetch(apiUrl("/api/generate"), {
         method: "POST",
+        headers: buildAiHeaders(),
         body: form,
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Gemini 3D generation failed.");
+        setError(data.error || data.detail || "Cloud 3D generation failed.");
         setStatus(null);
         return;
       }
+
+      let finalManifest: CarManifest | null = data.manifest ?? null;
+      if (!finalManifest && data.jobId) {
+        setStatus("Synthesizing 3D mesh & PBR textures on Render backend...");
+        for (let i = 0; i < 90; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          const poll = await fetch(apiUrl(`/api/jobs/${encodeURIComponent(data.jobId)}`), {
+            cache: "no-store",
+          });
+          const job = await poll.json();
+          if (job.status === "done" && job.manifest) {
+            finalManifest = job.manifest;
+            break;
+          }
+          if (job.status === "failed") {
+            setError(job.error || "3D synthesis job failed.");
+            setStatus(null);
+            return;
+          }
+        }
+      }
+
+      if (!finalManifest) {
+        setError("Timed out waiting for 3D model build job.");
+        setStatus(null);
+        return;
+      }
+
       setStatus("Compiled glTF 2.0 binary mesh.");
       if (onGenerated) {
-        onGenerated(data.manifest);
+        onGenerated(finalManifest);
       } else {
-        router.push(`/car/${data.manifest.slug}`);
+        router.push(`/car/${finalManifest.slug}`);
       }
     } catch {
-      setError("Network error calling /api/generate.");
+      setError("Network error calling 3D generation endpoint.");
       setStatus(null);
     } finally {
       setBusy(false);
@@ -67,7 +98,7 @@ export function CloudGenerator({
   return (
     <form data-ui onSubmit={handleSubmit} className="ui-dialog flex flex-col gap-4 p-6">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[16px] font-medium text-[var(--ink)]">Build 3D model via Gemini</span>
+        <span className="text-[16px] font-medium text-[var(--ink)]">Build 3D model via Cloud AI</span>
         <div className="flex gap-1">
           <button
             type="button"
@@ -132,6 +163,8 @@ export function CloudGenerator({
           ) : null}
         </div>
       ) : null}
+
+      <AiProviderSettingsPanel />
 
       <button
         type="submit"

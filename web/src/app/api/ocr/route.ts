@@ -11,7 +11,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const { bytes, mimeType } = await validateUploadedImage(image);
-    const result = await extractCarFromPhoto(bytes, mimeType);
+    const result = await extractCarFromPhoto(bytes, mimeType, {
+      provider: request.headers.get("x-ai-provider") || undefined,
+      model: request.headers.get("x-ai-model") || undefined,
+      apiKey: request.headers.get("x-ai-api-key") || undefined,
+    });
     return NextResponse.json(result, { status: 200 });
   } catch (err) {
     if (err instanceof ImageValidationError) {

@@ -2,13 +2,13 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
-from pipeline.gemini_client import GeminiClient
 from pipeline.schema import CarAnalysis
 
 
 def run_analyze(
-    client: GeminiClient,
+    client: Any,
     slug: str,
     name: str | None,
     model_number: str | None,
