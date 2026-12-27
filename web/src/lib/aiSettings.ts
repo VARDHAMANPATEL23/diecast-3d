@@ -13,14 +13,14 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     id: "gemini",
     label: "Gemini (Google)",
     defaultModel: "gemini-2.5-flash",
-    suggestedModels: ["gemini-2.5-flash", "gemini-3.6-flash", "gemini-3.7-flash"],
+    suggestedModels: ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-4-helium"],
     keyPlaceholder: "AIza...",
   },
   openai: {
     id: "openai",
     label: "ChatGPT (OpenAI)",
     defaultModel: "gpt-4.1",
-    suggestedModels: ["gpt-4.1", "gpt-4o", "gpt-4.1-mini"],
+    suggestedModels: ["gpt-4.1", "o3", "gpt-4o"],
     keyPlaceholder: "sk-...",
   },
   anthropic: {
@@ -33,8 +33,8 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
   xai: {
     id: "xai",
     label: "Grok (xAI)",
-    defaultModel: "grok-2-vision-1212",
-    suggestedModels: ["grok-2-vision-1212", "grok-4"],
+    defaultModel: "grok-4",
+    suggestedModels: ["grok-4", "grok-2-vision-1212"],
     keyPlaceholder: "xai-...",
   },
 };

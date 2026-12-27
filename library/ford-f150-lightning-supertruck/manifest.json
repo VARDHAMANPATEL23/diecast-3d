@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "slug": "ford-f150-lightning-supertruck",
   "name": "FORD F-150 LIGHTNING SUPERTRUCK",
-  "casting": "JJL92",
+  "casting": "Ford F-150 Lightning SuperTruck",
   "modelNumber": "JJL92-N7C5",
   "dimensionsMm": {
-    "length": 82.5,
-    "width": 30.04,
-    "height": 24.5
+    "length": 77,
+    "width": 36.21,
+    "height": 24
   },
   "parts": [
     {
@@ -32,13 +32,7 @@
     }
   ],
   "glbPath": "model.glb",
-  "textures": {
-    "baseColor": "textures/base_color.png",
-    "metallicRoughness": "textures/metallic_roughness.png",
-    "occlusion": "textures/occlusion.png",
-    "livery": "textures/livery.json"
-  },
-  "sourcePhotoCount": 5,
-  "createdAt": "2026-12-27T11:01:16.726657+00:00",
-  "generator": "gemini-api"
+  "sourcePhotoCount": 2,
+  "createdAt": "2026-12-27T11:27:27.662Z",
+  "generator": "threejs-gemini-2.5-flash"
 }

@@ -4,9 +4,12 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseManifest } from "@/lib/library";
 import { GET as getModel } from "@/app/api/models/[slug]/route";
+import { GET as getModels, POST as saveModel } from "@/app/api/models/route";
 import { GET as getModelGlb } from "@/app/api/models/[slug]/glb/route";
 import { POST as generateModel } from "@/app/api/generate/route";
+import { POST as generateThreeModel } from "@/app/api/generate-three/route";
 import * as geminiMod from "@/lib/gemini";
+import * as threeCodeGenMod from "@/lib/threeCodeGen";
 
 describe("library and model APIs", () => {
   const prevLibDir = process.env.LIBRARY_DIR;
@@ -113,6 +116,74 @@ describe("library and model APIs", () => {
     expect(body.manifest.slug).toBe("the-dark-knight-batmobile");
     expect(body.glbUrl).toBe("/api/models/the-dark-knight-batmobile/glb");
     expect(fs.existsSync(path.join(tmpLib, "the-dark-knight-batmobile", "model.glb"))).toBe(true);
+
+    fs.rmSync(tmpLib, { recursive: true, force: true });
+  });
+
+  it("POST /api/generate-three and POST /api/models handle Three.js code-gen and atomic save", async () => {
+    const tmpLib = fs.mkdtempSync(path.join(os.tmpdir(), "diecast-three-"));
+    process.env.LIBRARY_DIR = tmpLib;
+
+    vi.spyOn(threeCodeGenMod, "generateThreeCarBuilder").mockResolvedValue({
+      metadata: {
+        name: "Ford F-150 Lightning SuperTruck",
+        casting: "F-150 SuperTruck",
+        modelNumber: "JJL92-N7C5",
+        dimensionsMm: { length: 76, width: 35, height: 24 },
+        parts: [
+          { name: "body", recolorable: true },
+          { name: "glass", recolorable: false },
+        ],
+      },
+      builderCode: "function buildCar(THREE, H) { return H.finalizeCar({}); }",
+      modelUsed: "gemini-2.5-flash",
+    });
+
+    const genRes = await generateThreeModel(
+      new Request("http://localhost/api/generate-three", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Ford F-150 Lightning SuperTruck", modelNumber: "JJL92-N7C5" }),
+      }),
+    );
+    expect(genRes.status).toBe(200);
+    const genJson = await genRes.json();
+    expect(genJson.slug).toBe("ford-f-150-lightning-supertruck");
+    expect(genJson.builderCode).toContain("function buildCar");
+
+    const manifest = {
+      schemaVersion: 1,
+      slug: "ford-f150-lightning-supertruck",
+      name: "Ford F-150 Lightning SuperTruck",
+      casting: "F-150 SuperTruck",
+      modelNumber: "JJL92-N7C5",
+      dimensionsMm: { length: 76, width: 35, height: 24 },
+      parts: [{ name: "body", recolorable: true }],
+      glbPath: "model.glb",
+      sourcePhotoCount: 2,
+      createdAt: "2026-12-27T00:00:00Z",
+      generator: "threejs-gemini-2.5-flash",
+    };
+    const fakeGlb = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0]);
+    const saveReq = {
+      formData: async () => ({
+        get: (k: string) => {
+          if (k === "slug") return "ford-f150-lightning-supertruck";
+          if (k === "manifest") return JSON.stringify(manifest);
+          if (k === "builderCode") return "function buildCar(THREE, H) { return H.finalizeCar({}); }";
+          if (k === "glb") return { size: fakeGlb.byteLength, arrayBuffer: async () => fakeGlb.buffer };
+          return null;
+        },
+      }),
+    } as unknown as Request;
+
+    const saveRes = await saveModel(saveReq);
+    expect(saveRes.status).toBe(200);
+    expect(fs.existsSync(path.join(tmpLib, "ford-f150-lightning-supertruck", "builder.js"))).toBe(true);
+
+    const listRes = await getModels();
+    const listJson = await listRes.json();
+    expect(listJson.models).toHaveLength(1);
 
     fs.rmSync(tmpLib, { recursive: true, force: true });
   });

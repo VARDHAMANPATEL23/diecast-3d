@@ -62,14 +62,28 @@ export function Viewer({
 
       root.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh)) return;
-        const partName =
-          obj.name || obj.parent?.name || (recolorableNames.has("model") ? "model" : "");
-        const isRecolorable = recolorableNames.has(partName) || recolorableNames.has("model");
-        const matchedName = recolorableNames.has(partName)
-          ? partName
-          : recolorableNames.has("model")
-            ? "model"
-            : null;
+        let matchedName: string | null = null;
+        if (typeof obj.userData?.partName === "string" && recolorableNames.has(obj.userData.partName)) {
+          matchedName = obj.userData.partName;
+        } else {
+          let cur: THREE.Object3D | null = obj;
+          while (cur) {
+            if (recolorableNames.has(cur.name)) {
+              matchedName = cur.name;
+              break;
+            }
+            const prefix = cur.name.split("__")[0].replace(/_\d+$/, "");
+            if (recolorableNames.has(prefix)) {
+              matchedName = prefix;
+              break;
+            }
+            cur = cur.parent;
+          }
+          if (!matchedName && recolorableNames.has("model")) {
+            matchedName = "model";
+          }
+        }
+        const isRecolorable = matchedName !== null;
 
         // Upgrade MeshStandardMaterial -> MeshPhysicalMaterial once so clearcoat works cleanly
         if (

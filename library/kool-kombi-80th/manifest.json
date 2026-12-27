@@ -5,9 +5,9 @@
   "casting": "Kool Kombi",
   "modelNumber": "HXD63",
   "dimensionsMm": {
-    "length": 70.09,
-    "width": 28.15,
-    "height": 24.9
+    "length": 66.02,
+    "width": 29.51,
+    "height": 26.84
   },
   "parts": [
     {
@@ -27,7 +27,7 @@
       "recolorable": false
     },
     {
-      "name": "sunroof",
+      "name": "trim",
       "recolorable": false
     },
     {
@@ -35,18 +35,12 @@
       "recolorable": false
     },
     {
-      "name": "trim",
+      "name": "sunroof",
       "recolorable": false
     }
   ],
   "glbPath": "model.glb",
-  "textures": {
-    "baseColor": "textures/base_color.png",
-    "metallicRoughness": "textures/metallic_roughness.png",
-    "occlusion": "textures/occlusion.png",
-    "livery": "textures/livery.json"
-  },
-  "sourcePhotoCount": 9,
-  "createdAt": "2026-12-27T10:41:48.257324+00:00",
-  "generator": "gemini-api"
+  "sourcePhotoCount": 4,
+  "createdAt": "2026-12-27T11:36:39.678Z",
+  "generator": "threejs-gemini-2.5-flash"
 }

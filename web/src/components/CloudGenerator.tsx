@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { AiProviderSettingsPanel } from "@/components/AiProviderSettings";
 import { apiUrl, buildAiHeaders } from "@/lib/aiSettings";
 import type { CarManifest } from "@/lib/library";
+import type { ThreeCarMetadata } from "@/lib/threeFramework";
+import { compileThreeBuilderToGlb } from "@/lib/threeSandbox";
 
 interface CloudGeneratorProps {
   defaultName?: string;
@@ -32,7 +34,7 @@ export function CloudGenerator({
     e.preventDefault();
     setBusy(true);
     setError(null);
-    setStatus("Sending casting & photos to cloud AI pipeline...");
+    setStatus("Analyzing photos & synthesizing Three.js CAD builder...");
     try {
       const form = new FormData();
       if (name.trim()) form.append("name", name.trim());
@@ -42,53 +44,136 @@ export function CloudGenerator({
         form.append("photos", f);
       }
 
-      const res = await fetch(apiUrl("/api/generate"), {
+      const externalBackend = apiUrl("/api/generate") !== "/api/generate";
+      if (externalBackend) {
+        const res = await fetch(apiUrl("/api/generate"), {
+          method: "POST",
+          headers: buildAiHeaders(),
+          body: form,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error || data.detail || "Cloud 3D generation failed.");
+          setStatus(null);
+          return;
+        }
+        let finalManifest: CarManifest | null = data.manifest ?? null;
+        if (!finalManifest && data.jobId) {
+          setStatus("Synthesizing 3D mesh & PBR textures on backend...");
+          for (let i = 0; i < 90; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            const poll = await fetch(apiUrl(`/api/jobs/${encodeURIComponent(data.jobId)}`), { cache: "no-store" });
+            const job = await poll.json();
+            if (job.status === "done" && job.manifest) {
+              finalManifest = job.manifest;
+              break;
+            }
+            if (job.status === "failed") {
+              setError(job.error || "3D synthesis job failed.");
+              setStatus(null);
+              return;
+            }
+          }
+        }
+        if (!finalManifest) {
+          setError("Timed out waiting for 3D model build job.");
+          setStatus(null);
+          return;
+        }
+        setStatus("Compiled glTF 2.0 binary mesh.");
+        if (onGenerated) onGenerated(finalManifest);
+        else router.push(`/car/${finalManifest.slug}`);
+        return;
+      }
+
+      // Three.js-native Direct Code-Gen -> Isolated Compiler -> GLTFExporter -> Library
+      const res = await fetch("/api/generate-three", {
         method: "POST",
         headers: buildAiHeaders(),
         body: form,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || data.detail || "Cloud 3D generation failed.");
+      const genData = (await res.json()) as {
+        slug?: string;
+        sourcePhotoCount?: number;
+        metadata?: ThreeCarMetadata;
+        builderCode?: string;
+        modelUsed?: string;
+        error?: string;
+      };
+      if (!res.ok || !genData.builderCode || !genData.metadata || !genData.slug) {
+        setError(genData.error || "Three.js 3D generation failed.");
         setStatus(null);
         return;
       }
 
-      let finalManifest: CarManifest | null = data.manifest ?? null;
-      if (!finalManifest && data.jobId) {
-        setStatus("Synthesizing 3D mesh & PBR textures on Render backend...");
-        for (let i = 0; i < 90; i++) {
-          await new Promise((resolve) => setTimeout(resolve, 1500));
-          const poll = await fetch(apiUrl(`/api/jobs/${encodeURIComponent(data.jobId)}`), {
-            cache: "no-store",
-          });
-          const job = await poll.json();
-          if (job.status === "done" && job.manifest) {
-            finalManifest = job.manifest;
-            break;
-          }
-          if (job.status === "failed") {
-            setError(job.error || "3D synthesis job failed.");
-            setStatus(null);
-            return;
-          }
+      let codeToCompile = genData.builderCode;
+      let metadata = genData.metadata;
+      let compiled;
+      setStatus(`Building Three.js geometry (${genData.modelUsed || "cloud AI"})...`);
+      try {
+        compiled = await compileThreeBuilderToGlb(codeToCompile);
+      } catch (compileErr) {
+        setStatus("Repairing Three.js geometry automatically...");
+        const repairForm = new FormData();
+        if (name.trim()) repairForm.append("name", name.trim());
+        if (modelNumber.trim()) repairForm.append("modelNumber", modelNumber.trim());
+        repairForm.append("slug", genData.slug);
+        repairForm.append("priorError", compileErr instanceof Error ? compileErr.message : String(compileErr));
+        repairForm.append("priorCode", codeToCompile);
+        for (const f of files) repairForm.append("photos", f);
+
+        const repRes = await fetch("/api/generate-three", {
+          method: "POST",
+          headers: buildAiHeaders(),
+          body: repairForm,
+        });
+        const repData = (await repRes.json()) as { metadata?: ThreeCarMetadata; builderCode?: string; error?: string };
+        if (!repRes.ok || !repData.builderCode) {
+          setError(repData.error || (compileErr instanceof Error ? compileErr.message : "Three.js compile failed."));
+          setStatus(null);
+          return;
         }
+        codeToCompile = repData.builderCode;
+        metadata = repData.metadata || metadata;
+        compiled = await compileThreeBuilderToGlb(codeToCompile);
       }
 
-      if (!finalManifest) {
-        setError("Timed out waiting for 3D model build job.");
+      setStatus("Exporting binary .glb & saving to library...");
+      const manifest: CarManifest = {
+        schemaVersion: 1,
+        slug: genData.slug,
+        name: metadata.name,
+        casting: metadata.casting,
+        modelNumber: metadata.modelNumber,
+        dimensionsMm: compiled.validation.dimensionsMm,
+        parts: metadata.parts,
+        glbPath: "model.glb",
+        sourcePhotoCount: genData.sourcePhotoCount ?? files.length,
+        createdAt: new Date().toISOString(),
+        generator: `threejs-${genData.modelUsed || "gemini"}`,
+      };
+      const saveForm = new FormData();
+      saveForm.append("slug", genData.slug);
+      saveForm.append("manifest", JSON.stringify(manifest));
+      saveForm.append("glb", new Blob([compiled.glb.buffer as ArrayBuffer], { type: "model/gltf-binary" }), "model.glb");
+      saveForm.append("builderCode", codeToCompile);
+
+      const saveRes = await fetch("/api/models", { method: "POST", body: saveForm });
+      const saved = (await saveRes.json()) as { manifest?: CarManifest; error?: string };
+      if (!saveRes.ok || !saved.manifest) {
+        setError(saved.error || "Failed to save compiled GLB model.");
         setStatus(null);
         return;
       }
 
-      setStatus("Compiled glTF 2.0 binary mesh.");
+      setStatus(`Compiled ${compiled.validation.triangleCount} triangles to glTF 2.0.`);
       if (onGenerated) {
-        onGenerated(finalManifest);
+        onGenerated(saved.manifest);
       } else {
-        router.push(`/car/${finalManifest.slug}`);
+        router.push(`/car/${saved.manifest.slug}`);
       }
-    } catch {
-      setError("Network error calling 3D generation endpoint.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error during 3D build.");
       setStatus(null);
     } finally {
       setBusy(false);

@@ -140,6 +140,7 @@ export function writeLibraryModelAtomic(
   manifest: CarManifest,
   glbBytes: Uint8Array,
   libraryDir = getLibraryDir(),
+  builderCode?: string,
 ): void {
   if (!isValidSlug(slug)) {
     throw new Error("INVALID_SLUG");
@@ -152,6 +153,9 @@ export function writeLibraryModelAtomic(
     fs.mkdirSync(tmpDir, { recursive: true });
     fs.writeFileSync(path.join(tmpDir, manifest.glbPath), glbBytes);
     fs.writeFileSync(path.join(tmpDir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf-8");
+    if (builderCode && builderCode.trim()) {
+      fs.writeFileSync(path.join(tmpDir, "builder.js"), builderCode.trim() + "\n", "utf-8");
+    }
     if (fs.existsSync(targetDir)) {
       fs.rmSync(targetDir, { recursive: true, force: true });
     }

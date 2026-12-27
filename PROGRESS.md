@@ -54,3 +54,9 @@
 - [x] Upgraded `pipeline/stages/texture_gen.py`: 24-tooth serrated `80 MATTEL` seal, lower-rear cooling louvers, curved VW V-nose crease, stealth panel seams & micro-rivets, and dark matte charcoal albedo lift (`>= #22252A`) so shadows/bevels remain visible in WebGL.
 - [x] Hardened `pipeline/providers/base.py`, `pipeline/stages/synthesize.py`, and `pipeline/stages/build_mesh.py` (anti-floating `extrude` Y/Z checks, alloy metallic clamp on `engine`/`sunroof`, up to 2 automated repair passes) and updated unit & integration tests (`29` pytest unit, `2` pytest slow, `24` vitest, `4` Playwright E2E WebGL tests passing).
 - [x] Rebuilt `kool-kombi-80th` and `the-dark-knight-batmobile` cleanly with zero structural quality warnings and verified both updated WebGL renders in Chromium.
+
+## Phase 9: Direct Three.js Code-Gen Workflow & `GLTFExporter` Framework
+- [x] Replaced the coarse Python JSON geometry funnel in the primary web workflow with direct AI Three.js code-gen (`web/src/lib/threeCodeGen.ts` using Gemini 2.5 Flash Reasoning `thinkingBudget=16384`, plus multi-provider BYOK for Claude, ChatGPT `gpt-4.1`/`o3`, and Grok `grok-4`).
+- [x] Built the shared Three.js CAD & Canvas PBR framework (`web/src/lib/threeFramework.ts`: `H.sculptLoft`, `H.extrudeZY`, `H.extrudeXY`, `H.tubeCurve`, `H.latheAxis`, `H.addWheel`, `H.makeColorTexture`, `H.finalizeCar`), strict isolated runtime + `GLTFExporter` compiler (`web/src/lib/threeSandbox.ts`), `/api/generate-three`, and `POST /api/models` storing `.glb`, `manifest.json`, and `builder.js`.
+- [x] Updated `CloudGenerator.tsx` (client-side sandbox compilation + automatic error-repair pass) and `Viewer.tsx` (parent/ancestor group recolor & finish resolution across multi-mesh part groups).
+- [x] Built and verified all 3 target diecast cars via `web/scripts/build-three-cars.ts`: `ford-f150-lightning-supertruck` (`9,552` tris), `kool-kombi-80th` (`10,684` tris), and `the-dark-knight-batmobile` (`8,180` tris).
