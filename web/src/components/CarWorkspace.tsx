@@ -2,10 +2,11 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { CarManifest } from "@/lib/library";
 import type { WikiCarDetails } from "@/lib/wiki";
 import { apiUrl } from "@/lib/aiSettings";
+import { getBrowserModelBlobUrl, getBrowserModelManifest } from "@/lib/browserModels";
 import { CarDetails } from "@/components/CarDetails";
 import { CloudGenerator } from "@/components/CloudGenerator";
 import {
@@ -47,10 +48,43 @@ export function CarWorkspace({
   const [finishSettings, setFinishSettings] = useState<FinishSettings>(DEFAULT_FINISH_SETTINGS);
   const [garageMods, setGarageMods] = useState<GarageModState>(DEFAULT_GARAGE_MODS);
   const [exportNonce, setExportNonce] = useState(0);
+  const [browserGlbUrl, setBrowserGlbUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let createdUrl: string | null = null;
+
+    async function hydrateBrowserCar() {
+      if (initialManifest && manifest?.createdAt === initialManifest.createdAt) {
+        return;
+      }
+      if (!manifest) {
+        const localManifest = getBrowserModelManifest(slug);
+        if (localManifest && !cancelled) {
+          setManifest(localManifest);
+        }
+      }
+      const url = await getBrowserModelBlobUrl(manifest?.slug || slug);
+      if (cancelled) {
+        if (url) URL.revokeObjectURL(url);
+        return;
+      }
+      if (url) {
+        createdUrl = url;
+        setBrowserGlbUrl(url);
+      }
+    }
+
+    hydrateBrowserCar();
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [initialManifest, manifest, slug]);
 
   const displayName = manifest?.name || wiki?.name || titleQuery || slug.replace(/-/g, " ");
   const glbUrl = manifest
-    ? apiUrl(`/api/models/${manifest.slug}/glb?v=${encodeURIComponent(manifest.createdAt)}`)
+    ? browserGlbUrl || apiUrl(`/api/models/${manifest.slug}/glb?v=${encodeURIComponent(manifest.createdAt)}`)
     : null;
 
   const retryWiki = async () => {

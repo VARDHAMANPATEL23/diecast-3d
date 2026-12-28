@@ -19,6 +19,7 @@ export interface ProviderMeta {
   defaultModel: string;
   suggestedModels: readonly string[];
   keyPlaceholder: string;
+  directCorsSupported: boolean;
 }
 
 export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
@@ -32,6 +33,7 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     defaultModel: "gemini-2.5-flash",
     suggestedModels: ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-4-helium"],
     keyPlaceholder: "AIza...",
+    directCorsSupported: true,
   },
   openrouter: {
     id: "openrouter",
@@ -49,12 +51,13 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
       "z-ai/glm-5.3:free",
     ],
     keyPlaceholder: "sk-or-v1-...",
+    directCorsSupported: true,
   },
   nvidia: {
     id: "nvidia",
     label: "NVIDIA NIM",
     tier: "free",
-    freeNote: "Free dev prototyping via build.nvidia.com (no card)",
+    freeNote: "Free dev prototyping via build.nvidia.com (Hosted proxy mode)",
     signupUrl: "https://build.nvidia.com/",
     baseUrl: "https://integrate.api.nvidia.com/v1",
     defaultModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
@@ -66,6 +69,7 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
       "poolside/laguna-xs-2.1",
     ],
     keyPlaceholder: "nvapi-...",
+    directCorsSupported: false,
   },
   groq: {
     id: "groq",
@@ -80,6 +84,7 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
       "meta-llama/llama-4-maverick-17b-128e-instruct",
     ],
     keyPlaceholder: "gsk_...",
+    directCorsSupported: true,
   },
   mistral: {
     id: "mistral",
@@ -91,6 +96,7 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     defaultModel: "mistral-medium-latest",
     suggestedModels: ["mistral-medium-latest", "mistral-small-latest", "codestral-latest"],
     keyPlaceholder: "...",
+    directCorsSupported: true,
   },
   openai: {
     id: "openai",
@@ -102,17 +108,19 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     defaultModel: "gpt-4.1",
     suggestedModels: ["gpt-4.1", "o3", "gpt-4o"],
     keyPlaceholder: "sk-...",
+    directCorsSupported: true,
   },
   anthropic: {
     id: "anthropic",
     label: "Claude (Anthropic)",
     tier: "paid",
-    freeNote: "Anthropic BYOK",
+    freeNote: "Anthropic BYOK (Hosted proxy or CORS header)",
     signupUrl: "https://console.anthropic.com/settings/keys",
     baseUrl: null,
     defaultModel: "claude-sonnet-4-20250514",
     suggestedModels: ["claude-sonnet-4-20250514", "claude-opus-4-20250514"],
     keyPlaceholder: "sk-ant-...",
+    directCorsSupported: false,
   },
   xai: {
     id: "xai",
@@ -124,6 +132,7 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     defaultModel: "grok-4",
     suggestedModels: ["grok-4", "grok-2-vision-1212"],
     keyPlaceholder: "xai-...",
+    directCorsSupported: true,
   },
   custom: {
     id: "custom",
@@ -135,6 +144,7 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     defaultModel: "qwen2.5vl:7b",
     suggestedModels: ["qwen2.5vl:7b", "llama3.2-vision"],
     keyPlaceholder: "Optional / provider token...",
+    directCorsSupported: true,
   },
 };
 
@@ -264,4 +274,176 @@ export function apiUrl(path: string): string {
   const base = getClientApiBase();
   if (!base) return path;
   return path.startsWith("/") ? `${base}${path}` : `${base}/${path}`;
+}
+
+export type ExecutionMode = "hosted" | "direct";
+export type OrchestratorRole = "vision" | "coder" | "critic";
+
+export interface RoleAssignment {
+  provider: AiProviderId;
+  model: string;
+}
+
+export interface AgentVaultSettings {
+  executionMode: ExecutionMode;
+  keys: Partial<Record<AiProviderId, string>>;
+  customBaseUrl?: string;
+  roles: Record<OrchestratorRole, RoleAssignment>;
+}
+
+const VAULT_STORAGE_KEY = "diecast_agent_vault_v1";
+const VAULT_CHANGE_EVENT = "diecast-agent-vault-changed";
+
+export function defaultFreeRoles(): Record<OrchestratorRole, RoleAssignment> {
+  return {
+    vision: {
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+    },
+    coder: {
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+    },
+    critic: {
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+    },
+  };
+}
+
+export function defaultDirectRoles(): Record<OrchestratorRole, RoleAssignment> {
+  return {
+    vision: {
+      provider: "openrouter",
+      model: "nvidia/nemotron-3.5-super-vl:free",
+    },
+    coder: {
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+    },
+    critic: {
+      provider: "openrouter",
+      model: "nvidia/nemotron-3.5-super-vl:free",
+    },
+  };
+}
+
+export function defaultVaultSettings(): AgentVaultSettings {
+  return {
+    executionMode: "hosted",
+    keys: {},
+    customBaseUrl: "http://localhost:11434/v1",
+    roles: defaultFreeRoles(),
+  };
+}
+
+export function parseVaultSettings(raw: string | null): AgentVaultSettings {
+  const fallback = defaultVaultSettings();
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw) as Partial<AgentVaultSettings>;
+    const executionMode: ExecutionMode = parsed.executionMode === "direct" ? "direct" : "hosted";
+    const keys: Partial<Record<AiProviderId, string>> = {};
+    if (parsed.keys && typeof parsed.keys === "object") {
+      for (const [k, v] of Object.entries(parsed.keys)) {
+        if (typeof v === "string" && k in PROVIDER_CATALOG) {
+          keys[k as AiProviderId] = v;
+        }
+      }
+    }
+    const roles = defaultFreeRoles();
+    for (const role of ["vision", "coder", "critic"] as const) {
+      const candidate = parsed.roles?.[role];
+      if (candidate && typeof candidate === "object") {
+        const provider = normalizeProviderId(candidate.provider);
+        roles[role] = {
+          provider,
+          model: candidate.model?.trim() || PROVIDER_CATALOG[provider].defaultModel,
+        };
+      }
+    }
+    return {
+      executionMode,
+      keys,
+      customBaseUrl:
+        typeof parsed.customBaseUrl === "string" ? parsed.customBaseUrl : fallback.customBaseUrl,
+      roles,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function subscribeVaultSettings(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("storage", listener);
+  window.addEventListener(VAULT_CHANGE_EVENT, listener);
+  return () => {
+    window.removeEventListener("storage", listener);
+    window.removeEventListener(VAULT_CHANGE_EVENT, listener);
+  };
+}
+
+export function getVaultRawSnapshot(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(VAULT_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function getVaultServerSnapshot(): string | null {
+  return null;
+}
+
+export function loadVaultSettings(): AgentVaultSettings {
+  const vault = parseVaultSettings(getVaultRawSnapshot());
+  const legacy = loadAiSettings();
+  if (legacy.apiKey.trim() && !vault.keys[legacy.provider]?.trim()) {
+    vault.keys[legacy.provider] = legacy.apiKey.trim();
+  }
+  return vault;
+}
+
+export function saveVaultSettings(vault: AgentVaultSettings): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(vault));
+    window.dispatchEvent(new Event(VAULT_CHANGE_EVENT));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearVaultSettings(): AgentVaultSettings {
+  const clean = defaultVaultSettings();
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(VAULT_STORAGE_KEY);
+      window.dispatchEvent(new Event(VAULT_CHANGE_EVENT));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return clean;
+}
+
+export function buildRoleHeaders(
+  vault: AgentVaultSettings,
+  assignment: RoleAssignment,
+): Record<string, string> {
+  const provider = normalizeProviderId(assignment.provider);
+  const headers: Record<string, string> = {
+    "X-AI-Provider": provider,
+    "X-AI-Model": assignment.model.trim() || PROVIDER_CATALOG[provider].defaultModel,
+  };
+  const key = vault.keys[provider]?.trim();
+  if (key) {
+    headers["X-AI-Api-Key"] = key;
+  }
+  if (provider === "custom" && vault.customBaseUrl?.trim()) {
+    headers["X-AI-Base-Url"] = vault.customBaseUrl.trim();
+  }
+  return headers;
 }

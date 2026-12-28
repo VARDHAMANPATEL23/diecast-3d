@@ -3,10 +3,16 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import type { CarManifest } from "@/lib/library";
 import type { WikiSearchResult } from "@/lib/wiki";
 import { apiUrl } from "@/lib/aiSettings";
+import {
+  getBrowserModelsServerSnapshot,
+  getBrowserModelsSnapshot,
+  parseBrowserModelsIndex,
+  subscribeBrowserModels,
+} from "@/lib/browserModels";
 import { CloudGenerator } from "@/components/CloudGenerator";
 import {
   ColorPicker,
@@ -31,7 +37,18 @@ interface StudioHomeProps {
 
 export function StudioHome({ initialModels }: StudioHomeProps) {
   const router = useRouter();
-  const [models, setModels] = useState<CarManifest[]>(initialModels);
+  const [serverModels, setServerModels] = useState<CarManifest[]>(initialModels);
+  const rawBrowserModels = useSyncExternalStore(
+    subscribeBrowserModels,
+    getBrowserModelsSnapshot,
+    getBrowserModelsServerSnapshot,
+  );
+  const models = useMemo(() => {
+    const browserSaved = parseBrowserModelsIndex(rawBrowserModels);
+    if (browserSaved.length === 0) return serverModels;
+    const seen = new Set(browserSaved.map((m) => m.slug));
+    return [...browserSaved, ...serverModels.filter((m) => !seen.has(m.slug))];
+  }, [rawBrowserModels, serverModels]);
   const [wikiResults, setWikiResults] = useState<WikiSearchResult[]>([]);
   const [wikiError, setWikiError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
@@ -359,7 +376,7 @@ export function StudioHome({ initialModels }: StudioHomeProps) {
             <div data-reveal style={{ ["--i" as string]: 2 }} className="lg:col-span-6">
               <CloudGenerator
                 onGenerated={(manifest) => {
-                  setModels((prev) => [manifest, ...prev.filter((m) => m.slug !== manifest.slug)]);
+                  setServerModels((prev) => [manifest, ...prev.filter((m) => m.slug !== manifest.slug)]);
                   router.push(`/car/${manifest.slug}`);
                 }}
               />

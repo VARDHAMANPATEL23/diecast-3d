@@ -28,6 +28,9 @@ describe("Three.js CAD helper framework", () => {
     trim.add(new THREE.Mesh(nozzle, new THREE.MeshStandardMaterial({ color: 0x333333 })));
 
     const blade = H.extrudeZY([[20, 21], [28, 23], [27, 24], [19, 22]], 22, { bevelSize: 0.2 });
+    blade.computeBoundingBox();
+    expect(blade.boundingBox!.min.z).toBeGreaterThan(15);
+    expect(blade.boundingBox!.max.z).toBeGreaterThan(25);
     const glassPane = H.extrudeXY([[-8, 12], [-1, 12], [-1, 17], [-8, 17]], 0.8, { bevelSize: 0.1 });
     trim.add(new THREE.Mesh(blade, new THREE.MeshStandardMaterial({ color: 0xffffff })));
     trim.add(new THREE.Mesh(glassPane, new THREE.MeshStandardMaterial({ color: 0x223344 })));

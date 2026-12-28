@@ -303,7 +303,7 @@ function createHelpers(THREE) {
     const axis = o.axis || "x";
     if (axis === "x") {
       geom.translate(0, 0, -depth / 2);
-      geom.rotateY(Math.PI / 2);
+      geom.rotateY(-Math.PI / 2);
     } else if (axis === "y") {
       geom.translate(0, 0, -depth / 2);
       geom.rotateX(-Math.PI / 2);

@@ -3,8 +3,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AiProviderSettingsPanel } from "@/components/AiProviderSettings";
-import { apiUrl, buildAiHeaders } from "@/lib/aiSettings";
+import { apiUrl, buildAiHeaders, loadVaultSettings } from "@/lib/aiSettings";
+import { saveBrowserModel } from "@/lib/browserModels";
 import type { CarManifest } from "@/lib/library";
+import { runOrchestratedBuild, type AgentTraceEntry } from "@/lib/orchestratorRunner";
 import type { ThreeCarMetadata } from "@/lib/threeFramework";
 import { compileThreeBuilderToGlb } from "@/lib/threeSandbox";
 
@@ -25,18 +27,98 @@ export function CloudGenerator({
   const [name, setName] = useState(defaultName);
   const [modelNumber, setModelNumber] = useState(defaultModelNumber);
   const [mode, setMode] = useState<"spec" | "photos">("spec");
+  const [pipelineMode, setPipelineMode] = useState<"multi" | "single">("multi");
   const [buildMode, setBuildMode] = useState<"edition_livery" | "clean_base">("edition_livery");
   const [files, setFiles] = useState<File[]>([]);
   const [status, setStatus] = useState<string | null>(null);
+  const [trace, setTrace] = useState<AgentTraceEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const persistCompiledModel = async (opts: {
+    slug: string;
+    manifest: CarManifest;
+    glb: Uint8Array;
+    builderCode: string;
+    preferBrowserOnly: boolean;
+  }) => {
+    // Always store locally in IndexedDB/browser storage so Hosted serverless users never lose builds
+    await saveBrowserModel(opts.manifest, opts.glb, opts.builderCode);
+
+    if (!opts.preferBrowserOnly) {
+      try {
+        const saveForm = new FormData();
+        saveForm.append("slug", opts.slug);
+        saveForm.append("manifest", JSON.stringify(opts.manifest));
+        saveForm.append(
+          "glb",
+          new Blob([opts.glb.buffer as ArrayBuffer], { type: "model/gltf-binary" }),
+          "model.glb",
+        );
+        saveForm.append("builderCode", opts.builderCode);
+        const saveRes = await fetch("/api/models", { method: "POST", body: saveForm });
+        if (saveRes.ok) {
+          const saved = (await saveRes.json()) as { manifest?: CarManifest };
+          if (saved.manifest) return saved.manifest;
+        }
+      } catch {
+        // Ignore read-only disk on Vercel/hosted deployments; browser storage already persisted it
+      }
+    }
+    return opts.manifest;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    setTrace([]);
     setStatus("Analyzing photos & synthesizing Three.js CAD builder...");
     try {
+      const vault = loadVaultSettings();
+      const externalBackend = apiUrl("/api/generate") !== "/api/generate";
+
+      if (pipelineMode === "multi" && !externalBackend) {
+        const out = await runOrchestratedBuild({
+          vault,
+          name,
+          modelNumber,
+          slug: defaultSlug,
+          buildMode,
+          files,
+          onProgress: (msg, t) => {
+            setStatus(msg);
+            setTrace(t);
+          },
+        });
+        setTrace(out.trace);
+        setStatus("Exporting binary .glb & saving to studio library...");
+        const manifest: CarManifest = {
+          schemaVersion: 1,
+          slug: out.slug,
+          name: out.metadata.name,
+          casting: out.metadata.casting,
+          modelNumber: out.metadata.modelNumber,
+          dimensionsMm: out.compiled.validation.dimensionsMm,
+          parts: out.metadata.parts,
+          glbPath: "model.glb",
+          sourcePhotoCount: out.sourcePhotoCount,
+          createdAt: new Date().toISOString(),
+          generator: `orchestrated-${out.critique ? `${out.critique.score}of10` : "three"}`,
+        };
+        const saved = await persistCompiledModel({
+          slug: out.slug,
+          manifest,
+          glb: out.compiled.glb,
+          builderCode: out.builderCode,
+          preferBrowserOnly: vault.executionMode === "direct",
+        });
+        setStatus(`Compiled ${out.compiled.validation.triangleCount} triangles via multi-agent team.`);
+        if (onGenerated) onGenerated(saved);
+        else router.push(`/car/${saved.slug}`);
+        return;
+      }
+
       const form = new FormData();
       if (name.trim()) form.append("name", name.trim());
       if (modelNumber.trim()) form.append("modelNumber", modelNumber.trim());
@@ -46,7 +128,6 @@ export function CloudGenerator({
         form.append("photos", f);
       }
 
-      const externalBackend = apiUrl("/api/generate") !== "/api/generate";
       if (externalBackend) {
         const res = await fetch(apiUrl("/api/generate"), {
           method: "POST",
@@ -88,7 +169,6 @@ export function CloudGenerator({
         return;
       }
 
-      // Three.js-native Direct Code-Gen -> Isolated Compiler -> GLTFExporter -> Library
       const res = await fetch("/api/generate-three", {
         method: "POST",
         headers: buildAiHeaders(),
@@ -155,25 +235,19 @@ export function CloudGenerator({
         createdAt: new Date().toISOString(),
         generator: `threejs-${genData.modelUsed || "gemini"}`,
       };
-      const saveForm = new FormData();
-      saveForm.append("slug", genData.slug);
-      saveForm.append("manifest", JSON.stringify(manifest));
-      saveForm.append("glb", new Blob([compiled.glb.buffer as ArrayBuffer], { type: "model/gltf-binary" }), "model.glb");
-      saveForm.append("builderCode", codeToCompile);
-
-      const saveRes = await fetch("/api/models", { method: "POST", body: saveForm });
-      const saved = (await saveRes.json()) as { manifest?: CarManifest; error?: string };
-      if (!saveRes.ok || !saved.manifest) {
-        setError(saved.error || "Failed to save compiled GLB model.");
-        setStatus(null);
-        return;
-      }
+      const saved = await persistCompiledModel({
+        slug: genData.slug,
+        manifest,
+        glb: compiled.glb,
+        builderCode: codeToCompile,
+        preferBrowserOnly: false,
+      });
 
       setStatus(`Compiled ${compiled.validation.triangleCount} triangles to glTF 2.0.`);
       if (onGenerated) {
-        onGenerated(saved.manifest);
+        onGenerated(saved);
       } else {
-        router.push(`/car/${saved.manifest.slug}`);
+        router.push(`/car/${saved.slug}`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error during 3D build.");
@@ -253,6 +327,26 @@ export function CloudGenerator({
       ) : null}
 
       <div className="flex flex-col gap-1.5">
+        <span className="text-[14px] text-[var(--muted)]">Agent workflow</span>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setPipelineMode("multi")}
+            className={`px-3 py-2 text-left text-[13px] font-medium ${pipelineMode === "multi" ? "ui-btn" : "ui-btn-ghost"}`}
+          >
+            Multi-agent team (Vision + Build + Critic)
+          </button>
+          <button
+            type="button"
+            onClick={() => setPipelineMode("single")}
+            className={`px-3 py-2 text-left text-[13px] font-medium ${pipelineMode === "single" ? "ui-btn" : "ui-btn-ghost"}`}
+          >
+            Fast single model
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
         <span className="text-[14px] text-[var(--muted)]">Casting &amp; livery mode</span>
         <div className="grid grid-cols-2 gap-2">
           <button
@@ -283,6 +377,16 @@ export function CloudGenerator({
       </button>
 
       {status ? <p className="text-[14px] text-[var(--accent)]">{status}</p> : null}
+      {trace.length > 0 ? (
+        <ul className="flex flex-col gap-1 text-[13px] text-[var(--muted)]">
+          {trace.map((item, idx) => (
+            <li key={`${item.step}-${idx}`}>
+              <strong className="font-medium text-[var(--ink)]">{item.step}</strong> ({item.provider}: {item.model},{" "}
+              {item.latencyMs}ms) — {item.summary}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {error ? (
         <p className="text-[14px] text-[#f0a899]" role="alert">
           {error}

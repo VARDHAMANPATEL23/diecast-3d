@@ -18,7 +18,7 @@ export interface ThreeCarGenerationResult {
   modelUsed: string;
 }
 
-const THREE_CODEGEN_SYSTEM_PROMPT = `You are a master automotive 3D industrial designer & Three.js CAD engineer recreating Hot Wheels / 1:64 diecast cars from photographs at museum-grade accuracy.
+export const THREE_CODEGEN_SYSTEM_PROMPT = `You are a master automotive 3D industrial designer & Three.js CAD engineer recreating Hot Wheels / 1:64 diecast cars from photographs at museum-grade accuracy.
 
 Instead of emitting tiny JSON primitives, write a COMPLETE procedural Three.js builder script in JavaScript defining:
   function buildCar(THREE, H) {
@@ -121,7 +121,7 @@ export function stripJsFences(code: string): string {
   return lines.join("\n").trim();
 }
 
-function parseGenerationJson(raw: string): { metadata: ThreeCarMetadata; builderCode: string } {
+export function parseGenerationJson(raw: string): { metadata: ThreeCarMetadata; builderCode: string } {
   const parsed = JSON.parse(extractJsonPayload(raw)) as {
     name?: string;
     casting?: string;
@@ -170,8 +170,10 @@ const GEMINI_REASONING_CANDIDATES = ["gemini-2.5-flash"];
 async function callGeminiWithThinking(
   apiKey: string,
   preferredModel: string | undefined,
+  systemInstruction: string,
   promptText: string,
   photos: LabeledPhotoInput[],
+  responseSchema?: Record<string, unknown>,
   thinkingBudget = 6144,
 ): Promise<{ text: string; modelUsed: string }> {
   const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 120_000 } });
@@ -198,10 +200,12 @@ async function callGeminiWithThinking(
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
         const config: Record<string, unknown> = {
-          systemInstruction: THREE_CODEGEN_SYSTEM_PROMPT,
+          systemInstruction,
           responseMimeType: "application/json",
-          responseJsonSchema: THREE_CODEGEN_RESPONSE_SCHEMA,
         };
+        if (responseSchema) {
+          config.responseJsonSchema = responseSchema;
+        }
         if (thinkingBudget >= 0) {
           config.thinkingConfig = { thinkingBudget };
         }
@@ -234,6 +238,7 @@ async function callGeminiWithThinking(
 async function callAnthropicCode(opts: {
   apiKey: string;
   model: string;
+  systemPrompt: string;
   promptText: string;
   photos: LabeledPhotoInput[];
 }): Promise<string> {
@@ -264,7 +269,7 @@ async function callAnthropicCode(opts: {
     body: JSON.stringify({
       model: opts.model,
       max_tokens: 12000,
-      system: THREE_CODEGEN_SYSTEM_PROMPT,
+      system: opts.systemPrompt,
       messages: [{ role: "user", content }],
     }),
     signal: AbortSignal.timeout(90_000),
@@ -274,6 +279,100 @@ async function callAnthropicCode(opts: {
   const text = data.content?.find((b) => b.type === "text")?.text;
   if (!text) throw new Error("Anthropic returned empty response.");
   return text;
+}
+
+export async function runMultimodalJsonPrompt(opts: {
+  systemPrompt: string;
+  userPrompt: string;
+  photos: LabeledPhotoInput[];
+  geminiSchema?: Record<string, unknown>;
+  thinkingBudget?: number;
+  override?: ProviderOverride;
+}): Promise<{ rawText: string; modelUsed: string; provider: string }> {
+  const provider = normalizeProviderId(opts.override?.provider);
+  let rawText: string;
+  let modelUsed = opts.override?.model?.trim() || "";
+
+  if (provider === "anthropic") {
+    const apiKey = opts.override?.apiKey?.trim() || getProviderApiKey("anthropic") || "";
+    if (!apiKey) throw new Error("API key required for provider 'anthropic'.");
+    modelUsed = modelUsed || "claude-sonnet-4-20250514";
+    rawText = await callAnthropicCode({
+      apiKey,
+      model: modelUsed,
+      systemPrompt: opts.systemPrompt,
+      promptText: opts.userPrompt,
+      photos: opts.photos,
+    });
+  } else if (provider === "gemini") {
+    const apiKey = opts.override?.apiKey?.trim() || getGeminiApiKey();
+    if (!apiKey) throw new Error("API key is not configured for Gemini.");
+    const res = await callGeminiWithThinking(
+      apiKey,
+      opts.override?.model,
+      opts.systemPrompt,
+      opts.userPrompt,
+      opts.photos,
+      opts.geminiSchema,
+      opts.thinkingBudget,
+    );
+    rawText = res.text;
+    modelUsed = res.modelUsed;
+  } else {
+    const customBase =
+      opts.override?.baseUrl?.trim() ||
+      (provider === "custom" ? getCustomAiBaseUrl() || undefined : undefined);
+    const endpoint = resolveOpenAICompatEndpoint(provider, customBase);
+    const apiKey = opts.override?.apiKey?.trim() || getProviderApiKey(provider) || "";
+    if (!apiKey && provider !== "custom") {
+      throw new Error(`API key required for provider '${provider}'.`);
+    }
+    modelUsed = modelUsed || endpoint.defaultModel;
+    rawText = await callOpenAICompatibleChat({
+      baseUrl: endpoint.baseUrl,
+      apiKey,
+      model: modelUsed,
+      systemPrompt: `${opts.systemPrompt}\nRespond ONLY with valid JSON.`,
+      userText: opts.userPrompt,
+      photos: opts.photos,
+      preferJsonObject: provider === "openai" || provider === "xai",
+    });
+  }
+
+  return { rawText, modelUsed, provider };
+}
+
+export function buildThreeCarPrompt(input: {
+  name?: string;
+  modelNumber?: string;
+  userPhotoCount: number;
+  onlineRefCount: number;
+  buildMode?: "edition_livery" | "clean_base";
+  dimensionsHint?: string;
+  blueprintSummary?: string;
+  priorError?: string;
+  priorCode?: string;
+}): string {
+  const cleanBaseInstructions =
+    input.buildMode === "clean_base"
+      ? `\nCLEAN BASE CASTING MODE ACTIVE:
+- Focus 100% on authentic 3D body casting geometry, stepped cab/wagon/hatch greenhouse, wheel-arch flares, open hood cutouts + exposed inline/flat/V engine bay details, front grille slats, quad headlights, chrome wide bumpers, fender mirrors, rear roof spoiler, and exact spoke wheels!
+- Keep the 'body' painted in ONE clean solid base color (NO messy text/sponsor stickers or noisy Canvas text decals!) so the user can apply their own liveries, racing stripes, and custom stickers inside the Garage Modding Studio afterward!`
+      : `\nInspect every visible grille, splitter, wing strut, headlight/taillight, sunroof rib, engine bay pulley/exhaust, wheel spoke count, rim stripe, and tampo decal in the photos and sculpt them as real multi-material 3D sub-assemblies + 1024x1024 Canvas textures.`;
+
+  return [
+    `Design & write a richly detailed, edition-accurate Three.js buildCar(THREE, H) function for this diecast car.`,
+    `Car Name: ${input.name || "Identify from photos"}`,
+    `Model / Product Number: ${input.modelNumber || "Unknown"}`,
+    input.dimensionsHint ? `External Dimension Reference: ${input.dimensionsHint}` : "",
+    input.blueprintSummary ? `\nVERIFIED VISION BLUEPRINT:\n${input.blueprintSummary}` : "",
+    `User photos attached: ${input.userPhotoCount}, Online reference photos: ${input.onlineRefCount}`,
+    input.priorError
+      ? `\nThe previous builderCode failed or scored poorly for these reasons:\n${input.priorError}\n\nPatch & improve this prior code cleanly and return the updated full builderCode:\n${input.priorCode || ""}`
+      : cleanBaseInstructions,
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export async function generateThreeCarBuilder(
@@ -289,70 +388,25 @@ export async function generateThreeCarBuilder(
   },
   override?: ProviderOverride,
 ): Promise<ThreeCarGenerationResult> {
-  const provider = normalizeProviderId(override?.provider);
-  const cleanBaseInstructions =
-    input.buildMode === "clean_base"
-      ? `\nCLEAN BASE CASTING MODE ACTIVE:
-- Focus 100% on authentic 3D body casting geometry, stepped cab/wagon/hatch greenhouse, wheel-arch flares, open hood cutouts + exposed inline/flat/V engine bay details, front grille slats, quad headlights, chrome wide bumpers, fender mirrors, rear roof spoiler, and exact spoke wheels!
-- Keep the 'body' painted in ONE clean solid base color (NO messy text/sponsor stickers or noisy Canvas text decals!) so the user can apply their own liveries, racing stripes, and custom stickers inside the Garage Modding Studio afterward!`
-      : `\nInspect every visible grille, splitter, wing strut, headlight/taillight, sunroof rib, engine bay pulley/exhaust, wheel spoke count, rim stripe, and tampo decal in the photos and sculpt them as real multi-material 3D sub-assemblies + 1024x1024 Canvas textures.`;
+  const basePrompt = buildThreeCarPrompt({
+    name: input.name,
+    modelNumber: input.modelNumber,
+    userPhotoCount: input.photos.filter((p) => !p.isOnlineRef).length,
+    onlineRefCount: input.photos.filter((p) => p.isOnlineRef).length,
+    buildMode: input.buildMode,
+    dimensionsHint: input.dimensionsHint,
+    priorError: input.priorError,
+    priorCode: input.priorCode,
+  });
 
-  const basePrompt = [
-    `Design & write a richly detailed, edition-accurate Three.js buildCar(THREE, H) function for this diecast car.`,
-    `Car Name: ${input.name || "Identify from photos"}`,
-    `Model / Product Number: ${input.modelNumber || "Unknown"}`,
-    input.dimensionsHint ? `External Dimension Reference: ${input.dimensionsHint}` : "",
-    `User photos attached: ${input.photos.filter((p) => !p.isOnlineRef).length}, Online reference photos: ${input.photos.filter((p) => p.isOnlineRef).length}`,
-    input.priorError
-      ? `\nThe previous builderCode failed with runtime/validation error:\n${input.priorError}\n\nFix that bug in this prior code and return a working builderCode:\n${input.priorCode || ""}`
-      : cleanBaseInstructions,
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  let rawText: string;
-  let modelUsed = override?.model?.trim() || "";
-
-  if (provider === "anthropic") {
-    const apiKey = override?.apiKey?.trim() || getProviderApiKey("anthropic") || "";
-    if (!apiKey) throw new Error("API key required for provider 'anthropic'.");
-    modelUsed = modelUsed || "claude-sonnet-4-20250514";
-    rawText = await callAnthropicCode({
-      apiKey,
-      model: modelUsed,
-      promptText: basePrompt,
-      photos: input.photos,
-    });
-  } else if (provider === "gemini") {
-    const apiKey = override?.apiKey?.trim() || getGeminiApiKey();
-    if (!apiKey) throw new Error("API key is not configured for Gemini.");
-    const res = await callGeminiWithThinking(
-      apiKey,
-      override?.model,
-      basePrompt,
-      input.photos,
-      input.thinkingBudget,
-    );
-    rawText = res.text;
-    modelUsed = res.modelUsed;
-  } else {
-    const customBase = override?.baseUrl?.trim() || (provider === "custom" ? getCustomAiBaseUrl() || undefined : undefined);
-    const endpoint = resolveOpenAICompatEndpoint(provider, customBase);
-    const apiKey = override?.apiKey?.trim() || getProviderApiKey(provider) || "";
-    if (!apiKey && provider !== "custom") {
-      throw new Error(`API key required for provider '${provider}'.`);
-    }
-    modelUsed = modelUsed || endpoint.defaultModel;
-    rawText = await callOpenAICompatibleChat({
-      baseUrl: endpoint.baseUrl,
-      apiKey,
-      model: modelUsed,
-      systemPrompt: `${THREE_CODEGEN_SYSTEM_PROMPT}\nRespond ONLY with valid JSON.`,
-      userText: basePrompt,
-      photos: input.photos,
-      preferJsonObject: provider === "openai" || provider === "xai",
-    });
-  }
+  const { rawText, modelUsed } = await runMultimodalJsonPrompt({
+    systemPrompt: THREE_CODEGEN_SYSTEM_PROMPT,
+    userPrompt: basePrompt,
+    photos: input.photos,
+    geminiSchema: THREE_CODEGEN_RESPONSE_SCHEMA,
+    thinkingBudget: input.thinkingBudget,
+    override,
+  });
 
   const parsed = parseGenerationJson(rawText);
   try {
