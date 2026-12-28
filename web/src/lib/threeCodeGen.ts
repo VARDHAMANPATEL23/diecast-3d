@@ -342,23 +342,33 @@ export async function runMultimodalJsonPrompt(opts: {
   return { rawText, modelUsed, provider };
 }
 
+export type ThreeBuildMode = "edition_livery" | "clean_base" | "white_clay";
+
 export function buildThreeCarPrompt(input: {
   name?: string;
   modelNumber?: string;
   userPhotoCount: number;
   onlineRefCount: number;
-  buildMode?: "edition_livery" | "clean_base";
+  buildMode?: ThreeBuildMode;
   dimensionsHint?: string;
   blueprintSummary?: string;
   priorError?: string;
   priorCode?: string;
 }): string {
-  const cleanBaseInstructions =
-    input.buildMode === "clean_base"
-      ? `\nCLEAN BASE CASTING MODE ACTIVE:
+  const modeInstructions =
+    input.buildMode === "white_clay"
+      ? `\nWHITE PLAIN CLAY / CAD TOPOLOGY MODE ACTIVE:
+- Build the ENTIRE car in clean white clay / primer tones so EVERY vertex, chamfer, wheel-arch lip, hood scoop, louver vent, exposed engine blower, splitter canard, diffuser fin, and wing strut reads clearly without paint or stickers masking topology!
+- 'body': crisp matte satin white clay (0xf3f5f8, roughness: 0.48, metalness: 0.06, NO stickers/text decals).
+- 'glass': subtle pale ice-grey tinted acrylic (0xbcc6d4, roughness: 0.18, opacity: 0.78).
+- 'trim' & 'engine': crisp light/mid grey CAD primer contrast (0xd8dde5 & 0x9aa3af) so blowers, side pipes, louvers, splitters, diffusers, and wing struts read cleanly against the white hull.
+- 'chassis': pale slate-grey underbody pan (0xcad1dc) with detailed diffuser channels & rivet bosses.
+- 'wheels': clean white/silver spokes with charcoal-grey rubber tires (0x3a3f46) touching y = 0.`
+      : input.buildMode === "clean_base"
+        ? `\nCLEAN BASE CASTING MODE ACTIVE:
 - Focus 100% on authentic 3D body casting geometry, stepped cab/wagon/hatch greenhouse, wheel-arch flares, open hood cutouts + exposed inline/flat/V engine bay details, front grille slats, quad headlights, chrome wide bumpers, fender mirrors, rear roof spoiler, and exact spoke wheels!
 - Keep the 'body' painted in ONE clean solid base color (NO messy text/sponsor stickers or noisy Canvas text decals!) so the user can apply their own liveries, racing stripes, and custom stickers inside the Garage Modding Studio afterward!`
-      : `\nInspect every visible grille, splitter, wing strut, headlight/taillight, sunroof rib, engine bay pulley/exhaust, wheel spoke count, rim stripe, and tampo decal in the photos and sculpt them as real multi-material 3D sub-assemblies + 1024x1024 Canvas textures.`;
+        : `\nInspect every visible grille, splitter, wing strut, headlight/taillight, sunroof rib, engine bay pulley/exhaust, wheel spoke count, rim stripe, and tampo decal in the photos and sculpt them as real multi-material 3D sub-assemblies + 1024x1024 Canvas textures.`;
 
   return [
     `Design & write a richly detailed, edition-accurate Three.js buildCar(THREE, H) function for this diecast car.`,
@@ -369,7 +379,7 @@ export function buildThreeCarPrompt(input: {
     `User photos attached: ${input.userPhotoCount}, Online reference photos: ${input.onlineRefCount}`,
     input.priorError
       ? `\nThe previous builderCode failed or scored poorly for these reasons:\n${input.priorError}\n\nPatch & improve this prior code cleanly and return the updated full builderCode:\n${input.priorCode || ""}`
-      : cleanBaseInstructions,
+      : modeInstructions,
   ]
     .filter(Boolean)
     .join("\n");
@@ -380,7 +390,7 @@ export async function generateThreeCarBuilder(
     name?: string;
     modelNumber?: string;
     photos: LabeledPhotoInput[];
-    buildMode?: "edition_livery" | "clean_base";
+    buildMode?: ThreeBuildMode;
     dimensionsHint?: string;
     thinkingBudget?: number;
     priorError?: string;

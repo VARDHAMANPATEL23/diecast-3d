@@ -15,6 +15,7 @@ import {
   saveBrowserModel,
 } from "@/lib/browserModels";
 import {
+  mergeVisionBlueprints,
   parseOrchestratedCode,
   parseRenderCritique,
   parseVisionBlueprint,
@@ -83,6 +84,14 @@ describe("Multi-agent vault, orchestrator & browser storage", () => {
     );
     expect(bp.dimensionsMm.length).toBe(62);
     expect(bp.keyFeatures).toEqual(["split windshield"]);
+
+    const merged = mergeVisionBlueprints(
+      { ...bp, spatialViews: { front: "split nose", rear: "", top: "twin engines", bottom: "blue base", sides: "side pipes", angled: "" } },
+      { ...bp, keyFeatures: ["rear wing", "diffuser"], spatialViews: { front: "", rear: "4-fin diffuser", top: "", bottom: "", sides: "", angled: "low canopy" } },
+    );
+    expect(merged.keyFeatures).toEqual(["split windshield", "rear wing", "diffuser"]);
+    expect(merged.spatialViews?.rear).toBe("4-fin diffuser");
+    expect(merged.spatialViews?.top).toBe("twin engines");
 
     const crit = parseRenderCritique("{\"score\":14,\"verdict\":\"Good\",\"fixes\":[\"add wing\",\"\"]}");
     expect(crit.score).toBe(10);

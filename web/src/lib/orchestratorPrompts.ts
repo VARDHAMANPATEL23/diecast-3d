@@ -3,6 +3,15 @@ import { sanitizeBuilderCodeSafety, type ThreeCarMetadata } from "@/lib/threeFra
 
 export type OrchestratorStep = "plan" | "build" | "critique" | "patch";
 
+export interface SpatialViewsSpec {
+  front: string;
+  rear: string;
+  top: string;
+  bottom: string;
+  sides: string;
+  angled: string;
+}
+
 export interface VisionBlueprint {
   name: string;
   casting: string;
@@ -16,6 +25,7 @@ export interface VisionBlueprint {
   wheelSpec: string;
   keyFeatures: string[];
   loftStationsHint: string;
+  spatialViews?: SpatialViewsSpec;
 }
 
 export interface RenderCritiqueResult {
@@ -40,7 +50,15 @@ Respond ONLY with valid JSON matching:
   "glassHex": string,
   "wheelSpec": string,
   "keyFeatures": string[],
-  "loftStationsHint": string
+  "loftStationsHint": string,
+  "spatialViews": {
+    "front": string,
+    "rear": string,
+    "top": string,
+    "bottom": string,
+    "sides": string,
+    "angled": string
+  }
 }`;
 
 export const RENDER_CRITIC_SYSTEM_PROMPT = `You are an unforgiving automotive 3D visual QA reviewer comparing rendered Three.js previews (front-3/4, side-profile, rear-3/4) against real diecast photos and blueprint specs.
@@ -49,11 +67,12 @@ COORDINATE CONVENTION (MUST OBEY IN EVERY SUGGESTED FIX):
 - +Z is ALWAYS REAR (taillights, rear bumper, roof spoiler, hatch, exhaust).
 - +Y is UP (tires touch y = 0). X = 0 is centerline.
 Note: Generated code only has THREE and H helpers (use H.makeColorTexture, H.applyBoxUVs, H.sculptLoft, H.extrudeZY, H.extrudeXY, H.tubeCurve, H.addWheel — NEVER suggest THREE.TextureLoader or external URLs).
-Check specifically:
-1. Front (-Z) vs Rear (+Z) orientation: verify bumper/headlights/hood are at -Z and spoiler/taillights are at +Z.
-2. Stepped 3-box / station-wagon silhouette (low flat hood -> sloped windshield -> high cab roof -> steep rear hatch/trunk) instead of an unstepped loaf or bulky side box.
-3. Proportions, ride height, wheel clearance & tire touch at y = 0, plus visible spoke count & fender mirrors.
-4. Visible glass windows, Canvas livery decals/stripes, headlights, and material contrast.
+Check strictly:
+1. Front (-Z) vs Rear (+Z) orientation: verify nose/splitter/headlights are at -Z and wing/diffuser/taillights are at +Z.
+2. Sculpted multi-station 3D silhouette (tapered nose, pronounced wheel-arch flares, pinched waist cutouts for exposed engines/fenders, sloped windshield/canopy, rear haunches, recessed grille cavity) instead of a bloated rectangle or primitive flat boxes.
+3. Proportions, ride height, wheel clearance & tire touch at y = 0, plus visible spoke count & rim profile.
+4. Mechanical & aero detail fidelity: tall multi-part exposed engine blowers + side pipes, swept wing with thin struts & angled endplates, front canards/splitter, rear diffuser fins, and proper glass windows.
+Scoring calibration: score <= 5 if silhouettes or exposed engines/wings are crude rectangular boxes; NEVER score >= 8 unless tapered nose, sculpted fenders, canopy, wing struts, and engine details all read cleanly in 3D.
 Respond ONLY with valid JSON matching:
 {
   "score": number, // integer 1..10
@@ -77,7 +96,8 @@ AVAILABLE H HELPERS (no external imports, no DOM/fetch):
 
 IMPORTANT RULES:
 - COORDINATE ORIENTATION: -Z is FRONT (hood, grille, headlights, front bumper, chin splitter); +Z is REAR (rear hatch/trunk, taillights, rear roof spoiler, exhaust). NEVER put the front bumper at +Z or rear spoiler at -Z!
-- STEPPED AUTOMOTIVE PROFILE: Build sedans, drift wagons, and pickups with a clear lower hood section (yTop ~ 12-13mm) stepping up along a raked windshield into the higher roof/greenhouse (yTop ~ 21-22mm), NOT a flat brick! Apply H.applyBoxUVs(geom) + H.makeColorTexture(1024, ...) so Canvas 2D paints crisp headlights, grille slats, and side stripes/tampos directly on the shell.
+- STEPPED & PINCHED AUTOMOTIVE PROFILE: Never build a bloated uniform-width rectangle! Use 10-14 sculptLoft stations with realistic planform taper at nose (-Z) and tail (+Z), inward waist pinches or wheel-arch cutouts where exposed engines/open wheels sit, and sloped canopy profiles. Apply H.applyBoxUVs(geom) + H.makeColorTexture(1024, ...) when decals/grilles are requested.
+- MULTI-PART MECHANICAL DETAILING: Build exposed engines from layered cylinders/lathe/beveled blocks + intake scoops + H.tubeCurve side exhaust pipes; build rear wings from H.extrudeZY curved wing blade + separate left/right vertical pylons + outer H.extrudeZY endplates; build splitters & rear diffusers from H.extrudeXY / beveled fins cleanly attached to chassis.
 - group.add(mesh) returns group, NOT mesh. Create mesh first, position it, then add to group.
 - Mount 'glass' as clean thin panels flush/sloped with the cabin pillars (NEVER oversize blocky boxes protruding outside the lower doors).
 - Always sculpt visible front headlights + grille ('trim') at -Z and rear taillights + exhaust/wing ('trim'/'body') at +Z, plus crisp Canvas 2D sponsor stripes/logos on +X/-X door flanks inside H.makeColorTexture(1024, ...).
@@ -96,9 +116,11 @@ export function buildPlanUserPrompt(input: {
   name?: string;
   modelNumber?: string;
   dimensionsHint?: string;
+  angleFocus?: string;
 }): string {
   return [
     "Inspect the attached diecast car images and synthesize a strict geometric & visual blueprint for 3D Three.js reconstruction.",
+    input.angleFocus ? `Assigned camera angles for this spatial worker: ${input.angleFocus}. Detail every feature visible from these views cleanly inside spatialViews.` : "",
     `Car Name: ${input.name || "Detect from photos"}`,
     `Model / Product Number: ${input.modelNumber || "Unknown"}`,
     input.dimensionsHint ? `External Dimension Reference: ${input.dimensionsHint}` : "",
@@ -110,17 +132,29 @@ export function buildPlanUserPrompt(input: {
 export function buildCodeUserPrompt(input: {
   name?: string;
   modelNumber?: string;
-  buildMode: "edition_livery" | "clean_base";
+  buildMode: "edition_livery" | "clean_base" | "white_clay";
   dimensionsHint?: string;
   blueprint?: VisionBlueprint | null;
   priorError?: string;
   priorCode?: string;
   fixes?: string[];
 }): string {
+  const effectiveBlueprint =
+    input.blueprint && input.buildMode === "white_clay"
+      ? {
+          ...input.blueprint,
+          primaryBodyHex: "#f3f5f8",
+          secondaryTrimHex: "#cfd5de",
+          glassHex: "#b8c2cf",
+        }
+      : input.blueprint;
+
   const modeNote =
-    input.buildMode === "clean_base"
-      ? "CLEAN BASE MODE: Paint 'body' in ONE solid base color with clean panel lines; skip noisy sponsor decals so the user can mod liveries in Garage Mod Studio."
-      : "EDITION LIVERY MODE: Paint full edition badges, headlights, grilles, and side tampos on Canvas PBR textures & trim meshes.";
+    input.buildMode === "white_clay"
+      ? "CRITICAL OVERRIDE — WHITE PLAIN 3D CLAY TOPOLOGY MODE: Ignore all green/blue/red/painted colors from the photos! Paint EVERY body surface in satin white clay (#f3f5f8, roughness 0.48, metalness 0.06, NO decals/stickers), 'glass' in translucent cool pale grey (#b8c2cf, opacity 0.78), 'chassis' in light grey (#d0d6df), 'trim'/'engine' in crisp light-to-mid primer greys (#dce1e8 and #9aa3af), and 'wheels' in silver spokes + charcoal tires so every vertex, louver, blower, pipe, splitter, diffuser fin, and strut reads cleanly as a white clay master buck!"
+      : input.buildMode === "clean_base"
+        ? "CLEAN BASE MODE: Paint 'body' in ONE solid base color with clean panel lines; skip noisy sponsor decals so the user can mod liveries in Garage Mod Studio."
+        : "EDITION LIVERY MODE: Paint full edition badges, headlights, grilles, and side tampos on Canvas PBR textures & trim meshes.";
 
   const fixLines =
     input.fixes && input.fixes.length > 0
@@ -128,11 +162,11 @@ export function buildCodeUserPrompt(input: {
       : "";
 
   return [
-    "Build or refine the Three.js buildCar(THREE, H) function matching the photos & blueprint.",
-    `Car Name: ${input.name || input.blueprint?.name || "Custom Diecast"}`,
-    `Model Number: ${input.modelNumber || input.blueprint?.modelNumber || ""}`,
+    "Build or refine the Three.js buildCar(THREE, H) function matching the photos & 6-view spatial blueprint.",
+    `Car Name: ${input.name || effectiveBlueprint?.name || "Custom Diecast"}`,
+    `Model Number: ${input.modelNumber || effectiveBlueprint?.modelNumber || ""}`,
     input.dimensionsHint ? `External Dimension Reference: ${input.dimensionsHint}` : "",
-    input.blueprint ? `\nBlueprint JSON:\n${JSON.stringify(input.blueprint, null, 2)}` : "",
+    effectiveBlueprint ? `\n6-View Spatial Blueprint JSON:\n${JSON.stringify(effectiveBlueprint, null, 2)}` : "",
     modeNote,
     fixLines,
     input.priorError ? `\nPrevious compile/runtime error to fix:\n${input.priorError}` : "",
@@ -148,20 +182,68 @@ export function buildCritiqueUserPrompt(input: {
   blueprint?: VisionBlueprint | null;
   previewCount: number;
   refCount: number;
+  previewLabels?: string[];
+  buildMode?: "edition_livery" | "clean_base" | "white_clay";
 }): string {
+  const viewList = input.previewLabels?.length
+    ? input.previewLabels.join(", ")
+    : "angled, side, front, rear, top, bottom";
+  const clayNote =
+    input.buildMode === "white_clay"
+      ? "NOTE: Target output is intentionally WHITE PLAIN CLAY (focus 100% on 3D geometry, vertex contours, wheel arches, exposed engine bays, splitter, diffuser, rear wing, and proportions — do NOT deduct points for missing color paint or livery stickers)."
+      : "";
   return [
-    `Compare the ${input.previewCount} rendered Three.js 3D preview images (labeled front-3-4, side-profile, rear-3-4) against the ${input.refCount} real diecast reference photo(s) and blueprint.`,
+    `Compare the ${input.previewCount} rendered Three.js 3D preview images (${viewList}) against the ${input.refCount} real diecast reference photo(s) and 6-view spatial blueprint.`,
     `Car: ${input.name || input.blueprint?.name || "Diecast"} (${input.modelNumber || input.blueprint?.modelNumber || "n/a"})`,
+    clayNote,
     input.blueprint ? `Blueprint summary:\n${JSON.stringify(input.blueprint)}` : "",
-    "Score similarity 1-10 and list concrete code fixes (dimensions, Z/Y coordinates, missing spoiler/splitter/exhausts, glass visibility, wheel fitment).",
+    "Score geometric & detail accuracy 1-10 and list concrete H-helper code fixes (exact Z/Y coordinates, missing splitters, diffusers, exposed engines, exhausts, louvers, canopy profile, wing struts, wheel fitment).",
   ]
     .filter(Boolean)
     .join("\n");
 }
 
+export function mergeVisionBlueprints(a: VisionBlueprint, b: VisionBlueprint): VisionBlueprint {
+  const pickLongest = (s1?: string, s2?: string) => {
+    const t1 = (s1 || "").trim();
+    const t2 = (s2 || "").trim();
+    if (!t1) return t2;
+    if (!t2) return t1;
+    return t1 === t2 ? t1 : t1.length >= t2.length ? `${t1}; ${t2}`.slice(0, 320) : `${t2}; ${t1}`.slice(0, 320);
+  };
+  const features = Array.from(new Set([...a.keyFeatures, ...b.keyFeatures])).slice(0, 16);
+  return {
+    name: a.name || b.name,
+    casting: a.casting || b.casting,
+    modelNumber: a.modelNumber || b.modelNumber,
+    dimensionsMm: {
+      length: Math.round(((a.dimensionsMm.length + b.dimensionsMm.length) / 2) * 10) / 10,
+      width: Math.round(((a.dimensionsMm.width + b.dimensionsMm.width) / 2) * 10) / 10,
+      height: Math.round(((a.dimensionsMm.height + b.dimensionsMm.height) / 2) * 10) / 10,
+    },
+    wheelbaseMm: Math.round(((a.wheelbaseMm + b.wheelbaseMm) / 2) * 10) / 10,
+    silhouetteStyle: a.silhouetteStyle.length >= b.silhouetteStyle.length ? a.silhouetteStyle : b.silhouetteStyle,
+    primaryBodyHex: a.primaryBodyHex,
+    secondaryTrimHex: a.secondaryTrimHex,
+    glassHex: a.glassHex,
+    wheelSpec: a.wheelSpec.length >= b.wheelSpec.length ? a.wheelSpec : b.wheelSpec,
+    keyFeatures: features,
+    loftStationsHint: pickLongest(a.loftStationsHint, b.loftStationsHint),
+    spatialViews: {
+      front: pickLongest(a.spatialViews?.front, b.spatialViews?.front),
+      rear: pickLongest(a.spatialViews?.rear, b.spatialViews?.rear),
+      top: pickLongest(a.spatialViews?.top, b.spatialViews?.top),
+      bottom: pickLongest(a.spatialViews?.bottom, b.spatialViews?.bottom),
+      sides: pickLongest(a.spatialViews?.sides, b.spatialViews?.sides),
+      angled: pickLongest(a.spatialViews?.angled, b.spatialViews?.angled),
+    },
+  };
+}
+
 export function parseVisionBlueprint(raw: string, fallbackName = "Diecast Car", fallbackModel = ""): VisionBlueprint {
   const parsed = JSON.parse(extractJsonPayload(raw)) as Partial<VisionBlueprint>;
   const dims = parsed.dimensionsMm;
+  const sv = parsed.spatialViews;
   return {
     name: String(parsed.name || fallbackName),
     casting: String(parsed.casting || parsed.name || fallbackName),
@@ -181,6 +263,16 @@ export function parseVisionBlueprint(raw: string, fallbackName = "Diecast Car", 
       ? parsed.keyFeatures.map(String).slice(0, 12)
       : [],
     loftStationsHint: String(parsed.loftStationsHint || ""),
+    spatialViews: sv
+      ? {
+          front: String(sv.front || ""),
+          rear: String(sv.rear || ""),
+          top: String(sv.top || ""),
+          bottom: String(sv.bottom || ""),
+          sides: String(sv.sides || ""),
+          angled: String(sv.angled || ""),
+        }
+      : undefined,
   };
 }
 

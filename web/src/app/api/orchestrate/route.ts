@@ -46,7 +46,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     const name = String(form.get("name") || "").trim();
     const modelNumber = String(form.get("modelNumber") || "").trim();
     const rawSlug = String(form.get("slug") || "").trim();
-    const buildMode = String(form.get("buildMode") || "") === "clean_base" ? "clean_base" : "edition_livery";
+    const rawMode = String(form.get("buildMode") || "");
+    const buildMode: "edition_livery" | "clean_base" | "white_clay" =
+      rawMode === "clean_base" || rawMode === "white_clay" ? rawMode : "edition_livery";
+    const angleFocus = String(form.get("angleFocus") || "").trim();
     const priorError = String(form.get("priorError") || "").trim();
     const priorCode = String(form.get("priorCode") || "").trim();
     const rawBlueprint = String(form.get("blueprint") || "").trim();
@@ -108,7 +111,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       const [refs, hint] =
         queryText.length >= 2
           ? await Promise.all([
-              fetchWikiReferencePhotos(queryText, 2),
+              userPhotoCount >= 3 ? Promise.resolve([]) : fetchWikiReferencePhotos(queryText, 2),
               lookupVehicleDimensionsHint(name || queryText),
             ])
           : [[], null];
@@ -122,6 +125,7 @@ export async function POST(request: Request): Promise<NextResponse> {
           name: name || undefined,
           modelNumber: modelNumber || undefined,
           dimensionsHint: dimensionsHint || undefined,
+          angleFocus: angleFocus || undefined,
         }),
         photos,
         thinkingBudget: 2048,
@@ -148,19 +152,21 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     if (step === "critique") {
       let previewCount = 0;
+      const previewLabels: string[] = [];
       const refCount = Math.max(userPhotoCount, 0);
       if (rawPreviews) {
         try {
           const list = JSON.parse(rawPreviews) as Array<{ label?: string; dataUrl?: string }>;
           if (Array.isArray(list)) {
-            // Keep total images <= 4 for open-weight vision API compatibility: max 2 user refs + max 2 rendered views
             const trimmedPhotos = photos.slice(0, 2);
             photos.length = 0;
             photos.push(...trimmedPhotos);
-            for (const item of list.slice(0, 4 - photos.length)) {
+            const maxImages = override.provider === "gemini" ? 8 : 4;
+            for (const item of list.slice(0, Math.max(1, maxImages - photos.length))) {
               const decoded = item?.dataUrl ? decodeDataUrlImage(item.dataUrl) : null;
               if (decoded) {
                 photos.push(decoded);
+                if (item?.label) previewLabels.push(String(item.label));
                 previewCount += 1;
               }
             }
@@ -177,6 +183,8 @@ export async function POST(request: Request): Promise<NextResponse> {
           blueprint,
           previewCount,
           refCount,
+          previewLabels,
+          buildMode,
         }),
         photos,
         thinkingBudget: 2048,

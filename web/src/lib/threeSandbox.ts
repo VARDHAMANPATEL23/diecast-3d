@@ -77,20 +77,25 @@ function captureOffscreenSnapshots(
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x16171b);
-  const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 1.35);
-  const key = new THREE.DirectionalLight(0xffffff, 1.6);
+  const hemi = new THREE.HemisphereLight(0xf8fafc, 0x475569, 1.4);
+  const key = new THREE.DirectionalLight(0xffffff, 1.5);
   key.position.set(0.12, 0.16, 0.1);
-  const rim = new THREE.DirectionalLight(0xdbeafe, 0.85);
+  const rim = new THREE.DirectionalLight(0xdbeafe, 0.9);
   rim.position.set(-0.12, 0.08, -0.12);
-  scene.add(hemi, key, rim, root);
+  const underFill = new THREE.DirectionalLight(0xe2e8f0, 0.85);
+  underFill.position.set(0.04, -0.18, 0.06);
+  scene.add(hemi, key, rim, underFill, root);
 
   const span = Math.max(size.x, size.y, size.z, 0.05);
   const centerY = Math.max(size.y * 0.48, 0.008);
   const camera = new THREE.PerspectiveCamera(34, 384 / 288, 0.001, 10);
   const views: Array<{ label: string; pos: [number, number, number] }> = [
-    { label: "front-3-4", pos: [span * 1.15, centerY + span * 0.55, -span * 1.45] },
-    { label: "side-profile", pos: [span * 1.75, centerY + span * 0.14, 0] },
-    { label: "rear-3-4", pos: [-span * 1.15, centerY + span * 0.55, span * 1.45] },
+    { label: "angled", pos: [span * 1.15, centerY + span * 0.55, -span * 1.45] },
+    { label: "side", pos: [span * 1.75, centerY + span * 0.1, 0] },
+    { label: "front", pos: [0, centerY + span * 0.16, -span * 1.8] },
+    { label: "rear", pos: [0, centerY + span * 0.18, span * 1.8] },
+    { label: "top", pos: [0.0001, centerY + span * 1.85, 0.001] },
+    { label: "bottom", pos: [0.0001, centerY - span * 1.85, 0.001] },
   ];
 
   const snapshots: Array<{ label: string; dataUrl: string }> = [];
@@ -133,11 +138,71 @@ function disposeObjectResources(root: THREE.Object3D): void {
   });
 }
 
+function applyWhiteClayOverride(root: THREE.Object3D): void {
+  const matClayBody = new THREE.MeshStandardMaterial({
+    color: 0xf3f5f8,
+    roughness: 0.52,
+    metalness: 0.05,
+  });
+  const matClayGlass = new THREE.MeshPhysicalMaterial({
+    color: 0xb4becb,
+    roughness: 0.22,
+    metalness: 0.05,
+    transparent: true,
+    opacity: 0.82,
+  });
+  const matClayTrim = new THREE.MeshStandardMaterial({
+    color: 0xd9dee6,
+    roughness: 0.45,
+    metalness: 0.12,
+  });
+  const matClayChassis = new THREE.MeshStandardMaterial({
+    color: 0xc5ccd6,
+    roughness: 0.58,
+    metalness: 0.08,
+  });
+  const matClayWheelDark = new THREE.MeshStandardMaterial({
+    color: 0x3b4048,
+    roughness: 0.78,
+    metalness: 0.04,
+  });
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    let cur: THREE.Object3D | null = obj;
+    let groupName = "";
+    while (cur && cur.parent) {
+      if (["body", "glass", "wheels", "chassis", "trim", "engine", "sunroof"].includes(cur.name)) {
+        groupName = cur.name;
+        break;
+      }
+      cur = cur.parent;
+    }
+    if (groupName === "body") {
+      obj.material = matClayBody;
+    } else if (groupName === "glass") {
+      obj.material = matClayGlass;
+    } else if (groupName === "chassis") {
+      obj.material = matClayChassis;
+    } else if (groupName === "wheels") {
+      const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      const col = (mat as THREE.MeshStandardMaterial | undefined)?.color;
+      const lum = col ? col.r * 0.299 + col.g * 0.587 + col.b * 0.114 : 0.2;
+      obj.material = lum < 0.25 ? matClayWheelDark : matClayTrim;
+    } else {
+      obj.material = matClayTrim;
+    }
+  });
+}
+
 export async function compileThreeBuilderToGlb(
   builderCode: string,
-  options?: { capturePreviews?: boolean },
+  options?: { capturePreviews?: boolean; whiteClay?: boolean },
 ): Promise<CompiledThreeCar> {
   const root = executeCarBuilder(builderCode);
+  if (options?.whiteClay) {
+    applyWhiteClayOverride(root);
+  }
 
   try {
     root.updateMatrixWorld(true);

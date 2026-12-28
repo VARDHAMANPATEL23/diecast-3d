@@ -14,6 +14,7 @@ import {
   buildCodeUserPrompt,
   buildCritiqueUserPrompt,
   buildPlanUserPrompt,
+  mergeVisionBlueprints,
   ORCHESTRATOR_CODE_SYSTEM_PROMPT,
   parseOrchestratedCode,
   parseRenderCritique,
@@ -73,8 +74,9 @@ async function runHostedStep(opts: {
   name: string;
   modelNumber: string;
   slug: string;
-  buildMode: "edition_livery" | "clean_base";
+  buildMode: "edition_livery" | "clean_base" | "white_clay";
   files: File[];
+  angleFocus?: string;
   blueprint?: VisionBlueprint | null;
   priorCode?: string;
   priorError?: string;
@@ -87,6 +89,7 @@ async function runHostedStep(opts: {
   if (opts.modelNumber.trim()) form.append("modelNumber", opts.modelNumber.trim());
   if (opts.slug.trim()) form.append("slug", opts.slug.trim());
   form.append("buildMode", opts.buildMode);
+  if (opts.angleFocus) form.append("angleFocus", opts.angleFocus);
   if (opts.blueprint) form.append("blueprint", JSON.stringify(opts.blueprint));
   if (opts.priorCode) form.append("priorCode", opts.priorCode);
   if (opts.priorError) form.append("priorError", opts.priorError);
@@ -129,20 +132,19 @@ export async function runOrchestratedBuild(opts: {
   name: string;
   modelNumber: string;
   slug: string;
-  buildMode: "edition_livery" | "clean_base";
+  buildMode: "edition_livery" | "clean_base" | "white_clay";
   files: File[];
   onProgress?: (msg: string, trace: AgentTraceEntry[]) => void;
 }): Promise<OrchestratedBuildOutput> {
   const trace: AgentTraceEntry[] = [];
   const notify = (msg: string) => opts.onProgress?.(msg, [...trace]);
 
-  // 1. Vision Blueprint Agent
-  notify(`Vision Analyst (${opts.vault.roles.vision.model}) extracting proportions & parts...`);
-  let blueprint: VisionBlueprint | null = null;
-  let resolvedSlug = opts.slug.trim() || "diecast-car";
-  const tPlan = Date.now();
-  try {
-    const planOut = await executeWithRoleFallback("vision", opts.vault, async (assignment) => {
+  const runSinglePlanBatch = async (
+    role: OrchestratorRole,
+    batchFiles: File[],
+    angleFocus?: string,
+  ) =>
+    executeWithRoleFallback(role, opts.vault, async (assignment) => {
       if (opts.vault.executionMode === "direct") {
         const res = await runDirectBrowserPrompt({
           vault: opts.vault,
@@ -151,11 +153,12 @@ export async function runOrchestratedBuild(opts: {
           userPrompt: buildPlanUserPrompt({
             name: opts.name || undefined,
             modelNumber: opts.modelNumber || undefined,
+            angleFocus,
           }),
-          files: opts.files,
+          files: batchFiles,
         });
         return {
-          slug: resolvedSlug,
+          slug: opts.slug.trim() || "diecast-car",
           blueprint: parseVisionBlueprint(res.rawText, opts.name || "Diecast Car", opts.modelNumber),
           modelUsed: res.modelUsed,
           provider: res.provider,
@@ -169,27 +172,85 @@ export async function runOrchestratedBuild(opts: {
         modelNumber: opts.modelNumber,
         slug: opts.slug,
         buildMode: opts.buildMode,
-        files: opts.files,
+        angleFocus,
+        files: batchFiles,
       });
       return {
-        slug: String(data.slug || resolvedSlug),
+        slug: String(data.slug || opts.slug.trim() || "diecast-car"),
         blueprint: (data.blueprint as VisionBlueprint) || null,
         modelUsed: String(data.modelUsed || assignment.model),
         provider: String(data.provider || assignment.provider),
       };
     });
-    blueprint = planOut.result.blueprint;
-    resolvedSlug = planOut.result.slug;
-    trace.push({
-      role: "vision",
-      step: "plan",
-      provider: planOut.result.provider,
-      model: planOut.result.modelUsed,
-      latencyMs: Date.now() - tPlan,
-      summary: blueprint
-        ? `${blueprint.dimensionsMm.length}x${blueprint.dimensionsMm.width}x${blueprint.dimensionsMm.height}mm — ${blueprint.keyFeatures.slice(0, 3).join(", ")}`
-        : "Blueprint synthesized",
-    });
+
+  // 1. Multi-Angle Spatial Vision Blueprint Agents
+  notify(
+    opts.files.length >= 4
+      ? `Spatial Vision Workers inspecting ${opts.files.length} views in parallel...`
+      : `Vision Analyst (${opts.vault.roles.vision.model}) extracting proportions & parts...`,
+  );
+  let blueprint: VisionBlueprint | null = null;
+  let resolvedSlug = opts.slug.trim() || "diecast-car";
+  const tPlan = Date.now();
+  try {
+    if (opts.files.length >= 4) {
+      const mid = Math.ceil(opts.files.length / 2);
+      const [resA, resB] = await Promise.allSettled([
+        runSinglePlanBatch(
+          "vision",
+          opts.files.slice(0, mid),
+          "Primary orthogonal/profile views (bottom/top/side geometry, wheelbases, hood vents, cutouts)",
+        ),
+        runSinglePlanBatch(
+          "critic",
+          opts.files.slice(mid),
+          "Detail & end views (front splitter, rear wing/diffuser, grille, 3/4 cabin canopy curvature)",
+        ),
+      ]);
+      const bpA = resA.status === "fulfilled" ? resA.value.result.blueprint : null;
+      const bpB = resB.status === "fulfilled" ? resB.value.result.blueprint : null;
+      if (bpA && bpB) {
+        blueprint = mergeVisionBlueprints(bpA, bpB);
+      } else {
+        blueprint = bpA || bpB;
+      }
+      if (resA.status === "fulfilled") {
+        resolvedSlug = resA.value.result.slug;
+        trace.push({
+          role: "vision",
+          step: "plan",
+          provider: resA.value.result.provider,
+          model: resA.value.result.modelUsed,
+          latencyMs: Date.now() - tPlan,
+          summary: `Spatial batch A (${mid} views) mapped`,
+        });
+      }
+      if (resB.status === "fulfilled") {
+        resolvedSlug = resB.value.result.slug;
+        trace.push({
+          role: "critic",
+          step: "plan",
+          provider: resB.value.result.provider,
+          model: resB.value.result.modelUsed,
+          latencyMs: Date.now() - tPlan,
+          summary: `Spatial batch B (${opts.files.length - mid} views) mapped -> merged 6-view contract`,
+        });
+      }
+    } else {
+      const planOut = await runSinglePlanBatch("vision", opts.files);
+      blueprint = planOut.result.blueprint;
+      resolvedSlug = planOut.result.slug;
+      trace.push({
+        role: "vision",
+        step: "plan",
+        provider: planOut.result.provider,
+        model: planOut.result.modelUsed,
+        latencyMs: Date.now() - tPlan,
+        summary: blueprint
+          ? `${blueprint.dimensionsMm.length}x${blueprint.dimensionsMm.width}x${blueprint.dimensionsMm.height}mm — ${blueprint.keyFeatures.slice(0, 3).join(", ")}`
+          : "Blueprint synthesized",
+      });
+    }
   } catch (planErr) {
     trace.push({
       role: "vision",
@@ -253,7 +314,10 @@ export async function runOrchestratedBuild(opts: {
   let bestCompiled: CompiledThreeCar;
 
   try {
-    bestCompiled = await compileThreeBuilderToGlb(bestCode, { capturePreviews: true });
+    bestCompiled = await compileThreeBuilderToGlb(bestCode, {
+      capturePreviews: true,
+      whiteClay: opts.buildMode === "white_clay",
+    });
   } catch (compileErr) {
     notify("Repairing Three.js compilation issue...");
     const repairErr = compileErr instanceof Error ? compileErr.message : String(compileErr);
@@ -296,7 +360,10 @@ export async function runOrchestratedBuild(opts: {
     });
     bestMetadata = patched.result.metadata || bestMetadata;
     bestCode = patched.result.builderCode;
-    bestCompiled = await compileThreeBuilderToGlb(bestCode, { capturePreviews: true });
+    bestCompiled = await compileThreeBuilderToGlb(bestCode, {
+      capturePreviews: true,
+      whiteClay: opts.buildMode === "white_clay",
+    });
   }
 
   trace.push({
@@ -308,16 +375,19 @@ export async function runOrchestratedBuild(opts: {
     summary: `Compiled ${bestCompiled.validation.triangleCount} triangles`,
   });
 
-  // 3. Visual Render Critic + Auto-Improve Loop
+  // 3. Multi-Angle Visual Render Critic + Auto-Improve Loop
   let critique: RenderCritiqueResult | null = null;
   const previews = bestCompiled.previewDataUrls || [];
   if (previews.length > 0 || opts.files.length > 0) {
-    notify(`Render Critic (${opts.vault.roles.critic.model}) inspecting 3D views...`);
+    notify(`Render Critic (${opts.vault.roles.critic.model}) inspecting ${previews.length || 1} 3D angle(s)...`);
     const tCritique = Date.now();
-    try {
-      const critOut = await executeWithRoleFallback("critic", opts.vault, async (assignment) => {
+    const runCritiqueBatch = async (
+      previewSubset: Array<{ label: string; dataUrl: string }>,
+      fileSubset: File[],
+    ) =>
+      executeWithRoleFallback("critic", opts.vault, async (assignment) => {
         if (opts.vault.executionMode === "direct") {
-          const extraPhotos = previews
+          const extraPhotos = previewSubset
             .map((p) => dataUrlToVisionPhoto(p.dataUrl))
             .filter((x): x is NonNullable<typeof x> => Boolean(x));
           const res = await runDirectBrowserPrompt({
@@ -329,9 +399,11 @@ export async function runOrchestratedBuild(opts: {
               modelNumber: opts.modelNumber || undefined,
               blueprint,
               previewCount: extraPhotos.length,
-              refCount: opts.files.length,
+              refCount: fileSubset.length,
+              previewLabels: previewSubset.map((p) => p.label),
+              buildMode: opts.buildMode,
             }),
-            files: opts.files,
+            files: fileSubset,
             extraPhotos,
           });
           return {
@@ -348,9 +420,9 @@ export async function runOrchestratedBuild(opts: {
           modelNumber: opts.modelNumber,
           slug: resolvedSlug,
           buildMode: opts.buildMode,
-          files: opts.files,
+          files: fileSubset,
           blueprint,
-          previews,
+          previews: previewSubset,
         });
         return {
           critique: (data.critique as RenderCritiqueResult) || null,
@@ -359,19 +431,54 @@ export async function runOrchestratedBuild(opts: {
         };
       });
 
-      critique = critOut.result.critique;
-      trace.push({
-        role: "critic",
-        step: "critique",
-        provider: critOut.result.provider,
-        model: critOut.result.modelUsed,
-        latencyMs: Date.now() - tCritique,
-        summary: critique
-          ? `Score ${critique.score}/10 — ${critique.verdict}`
-          : "Visual check completed",
-      });
+    try {
+      if (previews.length >= 4) {
+        const previewA = previews.slice(0, 3); // angled, side, front
+        const previewB = previews.slice(3, 6); // rear, top, bottom
+        const filesA = opts.files.slice(0, 3);
+        const filesB = opts.files.slice(3, 6).length > 0 ? opts.files.slice(3, 6) : filesA;
+        const [cA, cB] = await Promise.allSettled([
+          runCritiqueBatch(previewA, filesA),
+          runCritiqueBatch(previewB, filesB),
+        ]);
+        const crA = cA.status === "fulfilled" ? cA.value.result.critique : null;
+        const crB = cB.status === "fulfilled" ? cB.value.result.critique : null;
+        if (crA && crB) {
+          critique = {
+            score: Math.round((crA.score + crB.score) / 2),
+            verdict: `${crA.verdict} | ${crB.verdict}`.slice(0, 260),
+            fixes: Array.from(new Set([...crA.fixes, ...crB.fixes])).slice(0, 10),
+          };
+        } else {
+          critique = crA || crB;
+        }
+        const rep = cA.status === "fulfilled" ? cA.value.result : cB.status === "fulfilled" ? cB.value.result : null;
+        trace.push({
+          role: "critic",
+          step: "critique",
+          provider: rep?.provider || opts.vault.roles.critic.provider,
+          model: rep?.modelUsed || opts.vault.roles.critic.model,
+          latencyMs: Date.now() - tCritique,
+          summary: critique
+            ? `6-angle score ${critique.score}/10 — ${critique.verdict}`
+            : "6-angle visual check completed",
+        });
+      } else {
+        const critOut = await runCritiqueBatch(previews, opts.files);
+        critique = critOut.result.critique;
+        trace.push({
+          role: "critic",
+          step: "critique",
+          provider: critOut.result.provider,
+          model: critOut.result.modelUsed,
+          latencyMs: Date.now() - tCritique,
+          summary: critique
+            ? `Score ${critique.score}/10 — ${critique.verdict}`
+            : "Visual check completed",
+        });
+      }
 
-      if (critique && critique.score < 8 && critique.fixes.length > 0) {
+      if (critique && critique.score < 9 && critique.fixes.length > 0) {
         notify(`Refining 3D mesh from critic feedback (score ${critique.score}/10)...`);
         const tPatch = Date.now();
         try {
@@ -421,6 +528,7 @@ export async function runOrchestratedBuild(opts: {
           });
           const refined = await compileThreeBuilderToGlb(patchOut.result.builderCode, {
             capturePreviews: false,
+            whiteClay: opts.buildMode === "white_clay",
           });
           bestCompiled = refined;
           bestCode = patchOut.result.builderCode;

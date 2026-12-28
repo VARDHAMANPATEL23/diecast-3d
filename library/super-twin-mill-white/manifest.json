@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "slug": "super-twin-mill-white",
+  "name": "Super Twin Mill",
+  "casting": "Super Twin Mill",
+  "modelNumber": "HYW12",
+  "dimensionsMm": {
+    "length": 75.4,
+    "width": 35.01,
+    "height": 23.4
+  },
+  "parts": [
+    {
+      "name": "body",
+      "recolorable": true
+    },
+    {
+      "name": "glass",
+      "recolorable": false
+    },
+    {
+      "name": "wheels",
+      "recolorable": false
+    },
+    {
+      "name": "chassis",
+      "recolorable": false
+    },
+    {
+      "name": "trim",
+      "recolorable": false
+    }
+  ],
+  "glbPath": "model.glb",
+  "sourcePhotoCount": 6,
+  "createdAt": "2026-12-28T19:39:45.978Z",
+  "generator": "orchestrated-4of10"
+}

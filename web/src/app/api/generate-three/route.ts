@@ -15,7 +15,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     let name = "";
     let modelNumber = "";
     let rawSlug = "";
-    let buildMode: "edition_livery" | "clean_base" = "edition_livery";
+    let buildMode: "edition_livery" | "clean_base" | "white_clay" = "edition_livery";
     let priorError = "";
     let priorCode = "";
     const photos: LabeledPhotoInput[] = [];
@@ -26,7 +26,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       name = String(form.get("name") || "").trim();
       modelNumber = String(form.get("modelNumber") || "").trim();
       rawSlug = String(form.get("slug") || "").trim();
-      buildMode = String(form.get("buildMode") || "") === "clean_base" ? "clean_base" : "edition_livery";
+      const rawMode = String(form.get("buildMode") || "");
+      buildMode =
+        rawMode === "clean_base" || rawMode === "white_clay" ? rawMode : "edition_livery";
       priorError = String(form.get("priorError") || "").trim();
       priorCode = String(form.get("priorCode") || "").trim();
       for (const entry of form.getAll("photos")) {
@@ -41,7 +43,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       name = typeof body.name === "string" ? body.name.trim() : "";
       modelNumber = typeof body.modelNumber === "string" ? body.modelNumber.trim() : "";
       rawSlug = typeof body.slug === "string" ? body.slug.trim() : "";
-      buildMode = body.buildMode === "clean_base" ? "clean_base" : "edition_livery";
+      buildMode =
+        body.buildMode === "clean_base" || body.buildMode === "white_clay"
+          ? body.buildMode
+          : "edition_livery";
       priorError = typeof body.priorError === "string" ? body.priorError.trim() : "";
       priorCode = typeof body.priorCode === "string" ? body.priorCode.trim() : "";
     }

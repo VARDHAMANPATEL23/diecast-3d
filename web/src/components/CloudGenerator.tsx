@@ -28,7 +28,7 @@ export function CloudGenerator({
   const [modelNumber, setModelNumber] = useState(defaultModelNumber);
   const [mode, setMode] = useState<"spec" | "photos">("spec");
   const [pipelineMode, setPipelineMode] = useState<"multi" | "single">("multi");
-  const [buildMode, setBuildMode] = useState<"edition_livery" | "clean_base">("edition_livery");
+  const [buildMode, setBuildMode] = useState<"edition_livery" | "clean_base" | "white_clay">("edition_livery");
   const [files, setFiles] = useState<File[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [trace, setTrace] = useState<AgentTraceEntry[]>([]);
@@ -193,7 +193,9 @@ export function CloudGenerator({
       let compiled;
       setStatus(`Building Three.js geometry (${genData.modelUsed || "cloud AI"})...`);
       try {
-        compiled = await compileThreeBuilderToGlb(codeToCompile);
+        compiled = await compileThreeBuilderToGlb(codeToCompile, {
+          whiteClay: buildMode === "white_clay",
+        });
       } catch (compileErr) {
         setStatus("Repairing Three.js geometry automatically...");
         const repairForm = new FormData();
@@ -218,7 +220,9 @@ export function CloudGenerator({
         }
         codeToCompile = repData.builderCode;
         metadata = repData.metadata || metadata;
-        compiled = await compileThreeBuilderToGlb(codeToCompile);
+        compiled = await compileThreeBuilderToGlb(codeToCompile, {
+          whiteClay: buildMode === "white_clay",
+        });
       }
 
       setStatus("Exporting binary .glb & saving to library...");
@@ -348,13 +352,13 @@ export function CloudGenerator({
 
       <div className="flex flex-col gap-1.5">
         <span className="text-[14px] text-[var(--muted)]">Casting &amp; livery mode</span>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <button
             type="button"
-            onClick={() => setBuildMode("edition_livery")}
-            className={`px-3 py-2 text-left text-[13px] font-medium ${buildMode === "edition_livery" ? "ui-btn" : "ui-btn-ghost"}`}
+            onClick={() => setBuildMode("white_clay")}
+            className={`px-3 py-2 text-left text-[13px] font-medium ${buildMode === "white_clay" ? "ui-btn" : "ui-btn-ghost"}`}
           >
-            Edition decals
+            White plain 3D clay
           </button>
           <button
             type="button"
@@ -362,6 +366,13 @@ export function CloudGenerator({
             className={`px-3 py-2 text-left text-[13px] font-medium ${buildMode === "clean_base" ? "ui-btn" : "ui-btn-ghost"}`}
           >
             Clean base (mod in Garage)
+          </button>
+          <button
+            type="button"
+            onClick={() => setBuildMode("edition_livery")}
+            className={`px-3 py-2 text-left text-[13px] font-medium ${buildMode === "edition_livery" ? "ui-btn" : "ui-btn-ghost"}`}
+          >
+            Edition decals
           </button>
         </div>
       </div>
