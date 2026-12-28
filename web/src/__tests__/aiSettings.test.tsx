@@ -75,7 +75,6 @@ describe("BYOK multi-provider settings", () => {
       "X-AI-Base-Url": "http://localhost:11434/v1/",
     });
 
-    expect(resolveOpenAICompatEndpoint("github").baseUrl).toBe("https://models.inference.ai.azure.com");
     expect(resolveOpenAICompatEndpoint("openrouter").baseUrl).toBe("https://openrouter.ai/api/v1");
     expect(resolveOpenAICompatEndpoint("nvidia").baseUrl).toBe("https://integrate.api.nvidia.com/v1");
     expect(resolveOpenAICompatEndpoint("groq").baseUrl).toBe("https://api.groq.com/openai/v1");
@@ -160,5 +159,30 @@ describe("BYOK multi-provider settings", () => {
     expect(okBody.provider).toBe("openrouter");
     expect(okBody.reply).toBe("OK");
     vi.unstubAllGlobals();
+
+    vi.stubEnv("GROQ_API_KEY", "gsk_from_env_12345");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(
+        new Response(JSON.stringify({ choices: [{ message: { content: "OK" } }] }), { status: 200 }),
+      ),
+    );
+    const envRes = await testProviderPost(
+      new Request("http://localhost:3000/api/test-provider", {
+        method: "POST",
+        headers: { "x-ai-provider": "groq" },
+      }),
+    );
+    expect(envRes.status).toBe(200);
+    vi.unstubAllGlobals();
+  });
+
+  it("renders direct key portal link for selected provider", () => {
+    render(<AiProviderSettingsPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /API key & model/i }));
+    fireEvent.click(screen.getByRole("button", { name: /NVIDIA NIM/i }));
+    const link = screen.getByRole("link", { name: /Get NVIDIA NIM key/i });
+    expect(link.getAttribute("href")).toBe("https://build.nvidia.com/");
+    expect(link.getAttribute("target")).toBe("_blank");
   });
 });

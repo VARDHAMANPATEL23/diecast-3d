@@ -1,6 +1,6 @@
 import { GoogleGenAI, Type, type Part } from "@google/genai";
 import { normalizeProviderId } from "@/lib/aiSettings";
-import { getGeminiApiKey, getGeminiModel } from "@/lib/env";
+import { getCustomAiBaseUrl, getGeminiApiKey, getGeminiModel, getProviderApiKey } from "@/lib/env";
 import type { UploadedPhotoInput, ProviderOverride } from "@/lib/gemini";
 import {
   callOpenAICompatibleChat,
@@ -314,7 +314,7 @@ export async function generateThreeCarBuilder(
   let modelUsed = override?.model?.trim() || "";
 
   if (provider === "anthropic") {
-    const apiKey = override?.apiKey?.trim();
+    const apiKey = override?.apiKey?.trim() || getProviderApiKey("anthropic") || "";
     if (!apiKey) throw new Error("API key required for provider 'anthropic'.");
     modelUsed = modelUsed || "claude-sonnet-4-20250514";
     rawText = await callAnthropicCode({
@@ -336,8 +336,9 @@ export async function generateThreeCarBuilder(
     rawText = res.text;
     modelUsed = res.modelUsed;
   } else {
-    const endpoint = resolveOpenAICompatEndpoint(provider, override?.baseUrl);
-    const apiKey = override?.apiKey?.trim() || "";
+    const customBase = override?.baseUrl?.trim() || (provider === "custom" ? getCustomAiBaseUrl() || undefined : undefined);
+    const endpoint = resolveOpenAICompatEndpoint(provider, customBase);
+    const apiKey = override?.apiKey?.trim() || getProviderApiKey(provider) || "";
     if (!apiKey && provider !== "custom") {
       throw new Error(`API key required for provider '${provider}'.`);
     }
@@ -349,7 +350,7 @@ export async function generateThreeCarBuilder(
       systemPrompt: `${THREE_CODEGEN_SYSTEM_PROMPT}\nRespond ONLY with valid JSON.`,
       userText: basePrompt,
       photos: input.photos,
-      preferJsonObject: provider === "openai" || provider === "xai" || provider === "github",
+      preferJsonObject: provider === "openai" || provider === "xai",
     });
   }
 

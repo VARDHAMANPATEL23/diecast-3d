@@ -1,6 +1,5 @@
 export type AiProviderId =
   | "gemini"
-  | "github"
   | "openrouter"
   | "nvidia"
   | "groq"
@@ -15,6 +14,7 @@ export interface ProviderMeta {
   label: string;
   tier: "free" | "paid";
   freeNote: string;
+  signupUrl: string;
   baseUrl: string | null;
   defaultModel: string;
   suggestedModels: readonly string[];
@@ -27,32 +27,26 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     label: "Gemini (Google)",
     tier: "free",
     freeNote: "Free tier (no card via Google AI Studio)",
+    signupUrl: "https://aistudio.google.com/apikey",
     baseUrl: null,
     defaultModel: "gemini-2.5-flash",
     suggestedModels: ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-4-helium"],
     keyPlaceholder: "AIza...",
-  },
-  github: {
-    id: "github",
-    label: "GitHub Models",
-    tier: "free",
-    freeNote: "Free GPT-4o / Llama Vision via GitHub PAT (no card)",
-    baseUrl: "https://models.inference.ai.azure.com",
-    defaultModel: "gpt-4o",
-    suggestedModels: ["gpt-4o", "Llama-3.2-90B-Vision-Instruct", "Phi-4-multimodal-instruct"],
-    keyPlaceholder: "github_pat_... / ghp_...",
   },
   openrouter: {
     id: "openrouter",
     label: "OpenRouter (:free)",
     tier: "free",
     freeNote: "Free router & open vision models (no card)",
+    signupUrl: "https://openrouter.ai/keys",
     baseUrl: "https://openrouter.ai/api/v1",
-    defaultModel: "openrouter/free",
+    defaultModel: "nvidia/nemotron-3.5-super-vl:free",
     suggestedModels: [
+      "nvidia/nemotron-3.5-super-vl:free",
       "openrouter/free",
-      "nvidia/nemotron-nano-12b-v2-vl:free",
-      "qwen/qwen2.5-vl-72b-instruct:free",
+      "google/gemma-4-31b-it:free",
+      "google/gemma-4-26b-a4b-it:free",
+      "z-ai/glm-5.3:free",
     ],
     keyPlaceholder: "sk-or-v1-...",
   },
@@ -61,12 +55,15 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     label: "NVIDIA NIM",
     tier: "free",
     freeNote: "Free dev prototyping via build.nvidia.com (no card)",
+    signupUrl: "https://build.nvidia.com/",
     baseUrl: "https://integrate.api.nvidia.com/v1",
-    defaultModel: "meta/llama-3.2-90b-vision-instruct",
+    defaultModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
     suggestedModels: [
-      "meta/llama-3.2-90b-vision-instruct",
-      "qwen/qwen2.5-vl-7b-instruct",
-      "nvidia/nemotron-3.5-super-vl",
+      "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "qwen/qwen4-35b-a3b",
+      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "poolside/laguna-xs-2.1",
     ],
     keyPlaceholder: "nvapi-...",
   },
@@ -75,6 +72,7 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     label: "Groq",
     tier: "free",
     freeNote: "Ultra-fast LPU free tier (no card)",
+    signupUrl: "https://console.groq.com/keys",
     baseUrl: "https://api.groq.com/openai/v1",
     defaultModel: "meta-llama/llama-4-scout-17b-16e-instruct",
     suggestedModels: [
@@ -87,10 +85,11 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     id: "mistral",
     label: "Mistral",
     tier: "free",
-    freeNote: "Free experiment console tier (no card)",
+    freeNote: "Free Experiment plan on console.mistral.ai (activate plan in Billing)",
+    signupUrl: "https://console.mistral.ai/api-keys",
     baseUrl: "https://api.mistral.ai/v1",
-    defaultModel: "pixtral-large-latest",
-    suggestedModels: ["pixtral-large-latest", "pixtral-12b-2409", "mistral-small-latest"],
+    defaultModel: "mistral-medium-latest",
+    suggestedModels: ["mistral-medium-latest", "mistral-small-latest", "codestral-latest"],
     keyPlaceholder: "...",
   },
   openai: {
@@ -98,6 +97,7 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     label: "ChatGPT (OpenAI)",
     tier: "paid",
     freeNote: "OpenAI BYOK",
+    signupUrl: "https://platform.openai.com/api-keys",
     baseUrl: "https://api.openai.com/v1",
     defaultModel: "gpt-4.1",
     suggestedModels: ["gpt-4.1", "o3", "gpt-4o"],
@@ -108,6 +108,7 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     label: "Claude (Anthropic)",
     tier: "paid",
     freeNote: "Anthropic BYOK",
+    signupUrl: "https://console.anthropic.com/settings/keys",
     baseUrl: null,
     defaultModel: "claude-sonnet-4-20250514",
     suggestedModels: ["claude-sonnet-4-20250514", "claude-opus-4-20250514"],
@@ -118,6 +119,7 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     label: "Grok (xAI)",
     tier: "paid",
     freeNote: "xAI BYOK",
+    signupUrl: "https://console.x.ai/",
     baseUrl: "https://api.x.ai/v1",
     defaultModel: "grok-4",
     suggestedModels: ["grok-4", "grok-2-vision-1212"],
@@ -128,6 +130,7 @@ export const PROVIDER_CATALOG: Record<AiProviderId, ProviderMeta> = {
     label: "Custom OpenAI URL",
     tier: "free",
     freeNote: "Any OpenAI-compatible API or local Ollama / LM Studio",
+    signupUrl: "https://ollama.com/library/qwen2.5vl",
     baseUrl: "http://localhost:11434/v1",
     defaultModel: "qwen2.5vl:7b",
     suggestedModels: ["qwen2.5vl:7b", "llama3.2-vision"],

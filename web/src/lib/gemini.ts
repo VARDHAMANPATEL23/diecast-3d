@@ -1,6 +1,6 @@
 import { GoogleGenAI, Type, type Part } from "@google/genai";
 import { normalizeProviderId } from "@/lib/aiSettings";
-import { getGeminiApiKey, getGeminiModel } from "@/lib/env";
+import { getCustomAiBaseUrl, getGeminiApiKey, getGeminiModel, getProviderApiKey } from "@/lib/env";
 import type { ImageMimeType } from "@/lib/imageValidation";
 import type { DiecastMeshSpec } from "@/lib/meshBuilder";
 import { callOpenAICompatibleChat, resolveOpenAICompatEndpoint } from "@/lib/providerClient";
@@ -259,7 +259,7 @@ export async function extractCarFromPhoto(
 
   let rawText: string;
   if (provider === "anthropic") {
-    const apiKey = override?.apiKey?.trim();
+    const apiKey = override?.apiKey?.trim() || getProviderApiKey("anthropic") || "";
     if (!apiKey) throw new Error("API key required for provider 'anthropic'.");
     rawText = await callAnthropic({
       apiKey,
@@ -289,8 +289,9 @@ export async function extractCarFromPhoto(
       override?.model,
     );
   } else {
-    const endpoint = resolveOpenAICompatEndpoint(provider, override?.baseUrl);
-    const apiKey = override?.apiKey?.trim() || "";
+    const customBase = override?.baseUrl?.trim() || (provider === "custom" ? getCustomAiBaseUrl() || undefined : undefined);
+    const endpoint = resolveOpenAICompatEndpoint(provider, customBase);
+    const apiKey = override?.apiKey?.trim() || getProviderApiKey(provider) || "";
     if (!apiKey && provider !== "custom") {
       throw new Error(`API key required for provider '${provider}'.`);
     }
@@ -301,7 +302,7 @@ export async function extractCarFromPhoto(
       systemPrompt: `${OCR_SYSTEM_PROMPT}\nRespond ONLY with valid JSON.`,
       userText: prompt,
       photos: [{ bytes, mimeType }],
-      preferJsonObject: provider === "openai" || provider === "xai" || provider === "github",
+      preferJsonObject: provider === "openai" || provider === "xai",
     });
   }
 
@@ -391,7 +392,7 @@ Return valid JSON matching: name, casting, modelNumber, dimensionsMm {length,wid
 
   const provider = normalizeProviderId(override?.provider);
   if (provider === "anthropic") {
-    const apiKey = override?.apiKey?.trim();
+    const apiKey = override?.apiKey?.trim() || getProviderApiKey("anthropic") || "";
     if (!apiKey) throw new Error("API key required for provider 'anthropic'.");
     const text = await callAnthropic({
       apiKey,
@@ -417,8 +418,9 @@ Return valid JSON matching: name, casting, modelNumber, dimensionsMm {length,wid
     );
     return JSON.parse(text) as DiecastMeshSpec;
   }
-  const endpoint = resolveOpenAICompatEndpoint(provider, override?.baseUrl);
-  const apiKey = override?.apiKey?.trim() || "";
+  const customBase = override?.baseUrl?.trim() || (provider === "custom" ? getCustomAiBaseUrl() || undefined : undefined);
+  const endpoint = resolveOpenAICompatEndpoint(provider, customBase);
+  const apiKey = override?.apiKey?.trim() || getProviderApiKey(provider) || "";
   if (!apiKey && provider !== "custom") {
     throw new Error(`API key required for provider '${provider}'.`);
   }
@@ -429,7 +431,7 @@ Return valid JSON matching: name, casting, modelNumber, dimensionsMm {length,wid
     systemPrompt: `${MESH_SYSTEM_PROMPT}\nRespond ONLY with valid JSON.`,
     userText: promptText,
     photos,
-    preferJsonObject: provider === "openai" || provider === "xai" || provider === "github",
+    preferJsonObject: provider === "openai" || provider === "xai",
   });
   return JSON.parse(text) as DiecastMeshSpec;
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { PROVIDER_CATALOG, normalizeProviderId } from "@/lib/aiSettings";
-import { getGeminiApiKey } from "@/lib/env";
+import { getCustomAiBaseUrl, getGeminiApiKey, getProviderApiKey } from "@/lib/env";
 import {
   callOpenAICompatibleChat,
   resolveOpenAICompatEndpoint,
@@ -12,8 +12,10 @@ export async function POST(request: Request): Promise<NextResponse> {
   const provider = normalizeProviderId(request.headers.get("x-ai-provider"));
   const meta = PROVIDER_CATALOG[provider];
   const requestedModel = request.headers.get("x-ai-model")?.trim() || meta.defaultModel;
-  const apiKey = request.headers.get("x-ai-api-key")?.trim() || "";
-  const customBaseUrl = request.headers.get("x-ai-base-url")?.trim() || undefined;
+  const apiKey = request.headers.get("x-ai-api-key")?.trim() || getProviderApiKey(provider) || "";
+  const customBaseUrl =
+    request.headers.get("x-ai-base-url")?.trim() ||
+    (provider === "custom" ? getCustomAiBaseUrl() || undefined : undefined);
   const t0 = Date.now();
 
   try {
@@ -42,10 +44,10 @@ export async function POST(request: Request): Promise<NextResponse> {
         },
         body: JSON.stringify({
           model: requestedModel,
-          max_tokens: 16,
+          max_tokens: 64,
           messages: [{ role: "user", content: "Reply with OK" }],
         }),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(30_000),
       });
       if (!res.ok) {
         throw new Error(`Anthropic HTTP ${res.status}`);
@@ -65,8 +67,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         userText: "Reply with OK",
         photos: [],
         preferJsonObject: false,
-        maxTokens: 16,
-        timeoutMs: 15_000,
+        maxTokens: 256,
+        timeoutMs: 30_000,
       });
       reply = reply.trim().slice(0, 40);
     }

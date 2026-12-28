@@ -36,6 +36,34 @@ export function getGeminiApiKey(): string | null {
   return null;
 }
 
+const PROVIDER_ENV_KEYS: Record<string, readonly string[]> = {
+  gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API"],
+  openrouter: ["OPENROUTER_API_KEY"],
+  nvidia: ["NVIDIA_API_KEY", "NVAPI_KEY"],
+  groq: ["GROQ_API_KEY"],
+  mistral: ["MISTRAL_API_KEY"],
+  openai: ["OPENAI_API_KEY"],
+  anthropic: ["ANTHROPIC_API_KEY"],
+  xai: ["XAI_API_KEY"],
+  custom: ["CUSTOM_AI_API_KEY"],
+};
+
+export function getProviderApiKey(provider: string): string | null {
+  loadRootEnv();
+  const candidates = PROVIDER_ENV_KEYS[provider] || [];
+  for (const name of candidates) {
+    const val = process.env[name]?.trim();
+    if (val) return val;
+  }
+  return null;
+}
+
+export function getCustomAiBaseUrl(): string | null {
+  loadRootEnv();
+  const val = process.env.CUSTOM_AI_BASE_URL?.trim();
+  return val || null;
+}
+
 export function getGeminiModel(): string {
   loadRootEnv();
   return process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";

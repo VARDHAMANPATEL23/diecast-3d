@@ -142,7 +142,17 @@ export function AiProviderSettingsPanel({ onChange }: AiProviderSettingsPanelPro
             </div>
           </div>
 
-          <p className="text-[13px] text-[var(--muted)]">{meta.freeNote}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+            <p className="text-[var(--muted)]">{meta.freeNote}</p>
+            <a
+              href={meta.signupUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-[var(--accent)] underline underline-offset-4 hover:opacity-80"
+            >
+              {meta.tier === "free" ? `Get ${meta.label} key` : `Open ${meta.label} keys`}
+            </a>
+          </div>
 
           {settings.provider === "custom" ? (
             <div className="flex flex-col gap-1">

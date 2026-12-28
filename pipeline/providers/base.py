@@ -166,15 +166,17 @@ def create_provider(
             provider_name="xai",
             base_url="https://api.x.ai/v1",
         )
-    if norm in ("github", "openrouter", "nvidia", "groq", "mistral"):
+    if norm in ("openrouter", "nvidia", "groq", "mistral"):
         from pipeline.providers.openai_compat_provider import OpenAICompatProvider
 
         compat_map = {
-            "github": ("https://models.inference.ai.azure.com", "gpt-4o"),
-            "openrouter": ("https://openrouter.ai/api/v1", "openrouter/free"),
-            "nvidia": ("https://integrate.api.nvidia.com/v1", "meta/llama-3.2-90b-vision-instruct"),
+            "openrouter": ("https://openrouter.ai/api/v1", "nvidia/nemotron-3.5-super-vl:free"),
+            "nvidia": (
+                "https://integrate.api.nvidia.com/v1",
+                "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            ),
             "groq": ("https://api.groq.com/openai/v1", "meta-llama/llama-4-scout-17b-16e-instruct"),
-            "mistral": ("https://api.mistral.ai/v1", "pixtral-large-latest"),
+            "mistral": ("https://api.mistral.ai/v1", "mistral-medium-latest"),
         }
         base_url, default_model = compat_map[norm]
         return OpenAICompatProvider(
