@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "slug": "nissan-gtr-r35-blueprint",
+  "name": "Nissan GT-R (R35) Blueprint",
+  "casting": "Nissan GT-R (R35)",
+  "modelNumber": "R35-BP",
+  "dimensionsMm": {
+    "length": 73.76,
+    "width": 35.51,
+    "height": 20.83
+  },
+  "parts": [
+    {
+      "name": "body",
+      "recolorable": true
+    },
+    {
+      "name": "glass",
+      "recolorable": false
+    },
+    {
+      "name": "wheels",
+      "recolorable": false
+    },
+    {
+      "name": "chassis",
+      "recolorable": false
+    },
+    {
+      "name": "trim",
+      "recolorable": false
+    }
+  ],
+  "glbPath": "model.glb",
+  "sourcePhotoCount": 1,
+  "createdAt": "2026-12-29T05:59:19.454Z",
+  "generator": "blueprint-subworkers-threejs"
+}
