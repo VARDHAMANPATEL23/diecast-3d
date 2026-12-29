@@ -11,6 +11,7 @@ import {
   DEFAULT_GARAGE_MODS,
   buildGarageLiveryTexture,
   ensureCarBoxUVs,
+  restoreOriginalUVs,
   type GarageModState,
 } from "@/lib/garageMods";
 import type { ManifestPart } from "@/lib/library";
@@ -127,9 +128,21 @@ export function Viewer({
           }
         }
       });
-      const activeBodyHex = colors.body || sampledBodyHex;
+      const isWhiteClay = mods.surfaceMode === "white_clay";
+      const activeBodyHex = isWhiteClay
+        ? colors.body || "#e6e9ef"
+        : colors.body || sampledBodyHex;
       const customTex = buildGarageLiveryTexture(mods, activeBodyHex, stickerImg);
       garageTexRef.current = customTex;
+
+      // Shared full-body bounding box for seamless decals across multi-panel body castings
+      const bodyBox = new THREE.Box3();
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && (obj.userData?.partName === "body" || obj.parent?.name === "body" || obj.name === "body")) {
+          obj.geometry.computeBoundingBox();
+          if (obj.geometry.boundingBox) bodyBox.union(obj.geometry.boundingBox);
+        }
+      });
 
       // Apply Stance & Ride Height offsets cleanly on top-level part groups
       for (const topChild of root.children) {
@@ -219,16 +232,20 @@ export function Viewer({
             const hex = colors[matchedName];
             const origMap = (mat.userData.originalMap as THREE.Texture | null) ?? null;
 
-            if (matchedName === "body" && mods.liveryPreset === "clean") {
-              mat.map = null;
-              mat.color.set(hex || activeBodyHex);
-            } else if (matchedName === "body" && customTex) {
-              if (!origMap) {
-                ensureCarBoxUVs(obj.geometry);
-              }
+            if (matchedName === "body" && customTex) {
+              ensureCarBoxUVs(obj.geometry, bodyBox.isEmpty() ? undefined : bodyBox);
               mat.map = customTex;
               mat.color.set("#ffffff");
+            } else if (isWhiteClay) {
+              restoreOriginalUVs(obj.geometry);
+              mat.map = null;
+              mat.color.set(matchedName === "body" && hex ? hex : "#e6e9ef");
+            } else if (matchedName === "body" && mods.liveryPreset === "clean") {
+              restoreOriginalUVs(obj.geometry);
+              mat.map = null;
+              mat.color.set(hex || activeBodyHex);
             } else if (hex) {
+              restoreOriginalUVs(obj.geometry);
               mat.color.set(hex);
               // Allow dark basecoats (e.g. matte black castings) to actually show vibrant swatch repaints
               if (origMap && mat.userData.isDarkMap === undefined) {
@@ -253,45 +270,80 @@ export function Viewer({
               }
               mat.map = mat.userData.isDarkMap ? null : origMap;
             } else {
+              restoreOriginalUVs(obj.geometry);
               mat.color.copy(mat.userData.originalColor as THREE.Color);
               mat.map = origMap;
             }
-            if (finish.roughness !== null) {
-              mat.roughness = finish.roughness;
+            if (isWhiteClay && finish.roughness === null) {
+              mat.roughness = 0.56;
+              mat.metalness = 0.04;
+              if (mat instanceof THREE.MeshPhysicalMaterial) {
+                mat.clearcoat = 0.14;
+                mat.clearcoatRoughness = 0.35;
+              }
             } else {
-              mat.roughness = (mat.userData.originalRoughness as number) ?? 0.35;
-            }
-            if (finish.metalness !== null) {
-              mat.metalness = finish.metalness;
-            } else {
-              mat.metalness = (mat.userData.originalMetalness as number) ?? 0.4;
-            }
-            if (mat instanceof THREE.MeshPhysicalMaterial) {
-              mat.clearcoat = finish.clearcoat;
-              mat.clearcoatRoughness = Math.max(0.05, finish.roughness ?? 0.12);
+              if (finish.roughness !== null) {
+                mat.roughness = finish.roughness;
+              } else {
+                mat.roughness = (mat.userData.originalRoughness as number) ?? 0.35;
+              }
+              if (finish.metalness !== null) {
+                mat.metalness = finish.metalness;
+              } else {
+                mat.metalness = (mat.userData.originalMetalness as number) ?? 0.4;
+              }
+              if (mat instanceof THREE.MeshPhysicalMaterial) {
+                mat.clearcoat = finish.clearcoat;
+                mat.clearcoatRoughness = Math.max(0.05, finish.roughness ?? 0.12);
+              }
             }
           } else {
-            // Wheel rim customization inside wheels / wheels_rim / wheels_lip groups
-            let isWheelNode = false;
+            // Wheel rim customization + white clay CAD tones on trim/chassis/glass
+            let topGroupName = "";
             let cur: THREE.Object3D | null = obj;
             while (cur) {
-              if (/^wheels/i.test(cur.name)) {
-                isWheelNode = true;
+              if (/^(wheels|glass|chassis|trim|engine|sunroof)/i.test(cur.name)) {
+                topGroupName = cur.name.split("__")[0].replace(/_\d+$/, "").toLowerCase();
                 break;
               }
               cur = cur.parent;
             }
-            if (isWheelNode) {
-              const origCol = mat.userData.originalColor as THREE.Color;
-              const origRough = (mat.userData.originalRoughness as number) ?? 0.5;
+            const origCol = mat.userData.originalColor as THREE.Color;
+            const origRough = (mat.userData.originalRoughness as number) ?? 0.5;
+            const origMetal = (mat.userData.originalMetalness as number) ?? 0.2;
+            const origMap = (mat.userData.originalMap as THREE.Texture | null) ?? null;
+
+            if (topGroupName.startsWith("wheels")) {
               const hsl = { h: 0, s: 0, l: 0 };
               origCol.getHSL(hsl);
               const looksLikeTire = origRough >= 0.72 && hsl.l < 0.22;
               if (!looksLikeTire && mods.rimColorHex) {
                 mat.color.set(mods.rimColorHex);
+              } else if (isWhiteClay && !looksLikeTire) {
+                mat.color.set("#d8dde5");
               } else {
                 mat.color.copy(origCol);
               }
+            } else if (isWhiteClay) {
+              mat.map = null;
+              if (topGroupName === "glass") {
+                mat.color.set("#a6b4c4");
+                mat.roughness = 0.24;
+                mat.metalness = 0.05;
+              } else if (topGroupName === "chassis") {
+                mat.color.set("#949ead");
+                mat.roughness = 0.58;
+                mat.metalness = 0.08;
+              } else {
+                mat.color.set("#bfc7d2");
+                mat.roughness = 0.48;
+                mat.metalness = 0.08;
+              }
+            } else {
+              mat.color.copy(origCol);
+              mat.map = origMap;
+              mat.roughness = origRough;
+              mat.metalness = origMetal;
             }
           }
           mat.needsUpdate = true;

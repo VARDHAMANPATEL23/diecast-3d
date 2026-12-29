@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "slug": "the-dark-knight-batmobile",
   "name": "THE DARK KNIGHT BATMOBILE",
-  "casting": "The Dark Knight Batmobile",
+  "casting": "THE DARK KNIGHT BATMOBILE",
   "modelNumber": "JJL13-N7C5",
   "dimensionsMm": {
-    "length": 79,
-    "width": 42.03,
-    "height": 18.5
+    "length": 71.2,
+    "width": 42.81,
+    "height": 23.58
   },
   "parts": [
     {
@@ -29,14 +29,10 @@
     {
       "name": "trim",
       "recolorable": false
-    },
-    {
-      "name": "engine",
-      "recolorable": false
     }
   ],
   "glbPath": "model.glb",
-  "sourcePhotoCount": 0,
-  "createdAt": "2026-12-27T11:27:56.965Z",
-  "generator": "threejs-gemini-2.5-flash"
+  "sourcePhotoCount": 1,
+  "createdAt": "2026-12-29T06:14:23.852Z",
+  "generator": "blueprint-subworkers-threejs"
 }

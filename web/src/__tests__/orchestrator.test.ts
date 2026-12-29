@@ -20,6 +20,7 @@ import {
   parseRenderCritique,
   parseVisionBlueprint,
 } from "@/lib/orchestratorPrompts";
+import { renderOrthographicPanelSvg } from "@/lib/orthographicPanelSvg";
 import { POST as orchestratePost } from "@/app/api/orchestrate/route";
 import { runDirectBrowserPrompt } from "@/lib/directBrowserClient";
 import type { CarManifest } from "@/lib/library";
@@ -194,5 +195,23 @@ describe("Multi-agent vault, orchestrator & browser storage", () => {
     };
     expect(planJson.provider).toBe("nvidia");
     expect(planJson.blueprint?.dimensionsMm.length).toBe(62);
+  });
+
+  it("renders a 4-view orthographic CAD SVG panel sheet from a blueprint", () => {
+    const bp = parseVisionBlueprint(
+      JSON.stringify({
+        name: "Porsche 911 GT3 RS (2023)",
+        dimensionsMm: { length: 71.4, width: 29.7, height: 20.6 },
+        wheelbaseMm: 38.4,
+      }),
+    );
+    const dataUri = renderOrthographicPanelSvg(bp);
+    expect(dataUri.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
+    const decoded = decodeURIComponent(dataUri.replace("data:image/svg+xml;charset=utf-8,", ""));
+    expect(decoded).toContain("Side elevation");
+    expect(decoded).toContain("Top plan");
+    expect(decoded).toContain("Front (-Z)");
+    expect(decoded).toContain("Rear (+Z)");
+    expect(decoded).toContain("Porsche 911 GT3 RS (2023)");
   });
 });

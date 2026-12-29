@@ -127,7 +127,14 @@ async function executeWithRoleFallback<T>(
   throw lastErr instanceof Error ? lastErr : new Error(`All configured models failed for ${role} role.`);
 }
 
-export async function runOrchestratedBuild(opts: {
+export interface OrthographicPlanOutput {
+  slug: string;
+  blueprint: VisionBlueprint | null;
+  dimensionsHint: string | null;
+  trace: AgentTraceEntry[];
+}
+
+export async function prepareOrthographicPlan(opts: {
   vault: AgentVaultSettings;
   name: string;
   modelNumber: string;
@@ -135,7 +142,7 @@ export async function runOrchestratedBuild(opts: {
   buildMode: "edition_livery" | "clean_base" | "white_clay";
   files: File[];
   onProgress?: (msg: string, trace: AgentTraceEntry[]) => void;
-}): Promise<OrchestratedBuildOutput> {
+}): Promise<OrthographicPlanOutput> {
   const trace: AgentTraceEntry[] = [];
   const notify = (msg: string) => opts.onProgress?.(msg, [...trace]);
 
@@ -160,6 +167,7 @@ export async function runOrchestratedBuild(opts: {
         return {
           slug: opts.slug.trim() || "diecast-car",
           blueprint: parseVisionBlueprint(res.rawText, opts.name || "Diecast Car", opts.modelNumber),
+          dimensionsHint: null,
           modelUsed: res.modelUsed,
           provider: res.provider,
         };
@@ -178,18 +186,19 @@ export async function runOrchestratedBuild(opts: {
       return {
         slug: String(data.slug || opts.slug.trim() || "diecast-car"),
         blueprint: (data.blueprint as VisionBlueprint) || null,
+        dimensionsHint: typeof data.dimensionsHint === "string" ? data.dimensionsHint : null,
         modelUsed: String(data.modelUsed || assignment.model),
         provider: String(data.provider || assignment.provider),
       };
     });
 
-  // 1. Multi-Angle Spatial Vision Blueprint Agents
   notify(
     opts.files.length >= 4
-      ? `Spatial Vision Workers inspecting ${opts.files.length} views in parallel...`
-      : `Vision Analyst (${opts.vault.roles.vision.model}) extracting proportions & parts...`,
+      ? `Spatial Vision Workers inspecting ${opts.files.length} views & web specs in parallel...`
+      : `Vision Analyst (${opts.vault.roles.vision.model}) extracting orthographic panels...`,
   );
   let blueprint: VisionBlueprint | null = null;
+  let dimensionsHint: string | null = null;
   let resolvedSlug = opts.slug.trim() || "diecast-car";
   const tPlan = Date.now();
   try {
@@ -209,13 +218,10 @@ export async function runOrchestratedBuild(opts: {
       ]);
       const bpA = resA.status === "fulfilled" ? resA.value.result.blueprint : null;
       const bpB = resB.status === "fulfilled" ? resB.value.result.blueprint : null;
-      if (bpA && bpB) {
-        blueprint = mergeVisionBlueprints(bpA, bpB);
-      } else {
-        blueprint = bpA || bpB;
-      }
+      blueprint = bpA && bpB ? mergeVisionBlueprints(bpA, bpB) : bpA || bpB;
       if (resA.status === "fulfilled") {
         resolvedSlug = resA.value.result.slug;
+        dimensionsHint = resA.value.result.dimensionsHint;
         trace.push({
           role: "vision",
           step: "plan",
@@ -227,6 +233,7 @@ export async function runOrchestratedBuild(opts: {
       }
       if (resB.status === "fulfilled") {
         resolvedSlug = resB.value.result.slug;
+        dimensionsHint = dimensionsHint || resB.value.result.dimensionsHint;
         trace.push({
           role: "critic",
           step: "plan",
@@ -240,6 +247,7 @@ export async function runOrchestratedBuild(opts: {
       const planOut = await runSinglePlanBatch("vision", opts.files);
       blueprint = planOut.result.blueprint;
       resolvedSlug = planOut.result.slug;
+      dimensionsHint = planOut.result.dimensionsHint;
       trace.push({
         role: "vision",
         step: "plan",
@@ -248,7 +256,7 @@ export async function runOrchestratedBuild(opts: {
         latencyMs: Date.now() - tPlan,
         summary: blueprint
           ? `${blueprint.dimensionsMm.length}x${blueprint.dimensionsMm.width}x${blueprint.dimensionsMm.height}mm — ${blueprint.keyFeatures.slice(0, 3).join(", ")}`
-          : "Blueprint synthesized",
+          : "Orthographic panels synthesized",
       });
     }
   } catch (planErr) {
@@ -261,6 +269,24 @@ export async function runOrchestratedBuild(opts: {
       summary: `Skipped blueprint fallback: ${planErr instanceof Error ? planErr.message : "error"}`,
     });
   }
+
+  return { slug: resolvedSlug, blueprint, dimensionsHint, trace };
+}
+
+export async function buildFromOrthographicPlan(opts: {
+  vault: AgentVaultSettings;
+  name: string;
+  modelNumber: string;
+  slug: string;
+  buildMode: "edition_livery" | "clean_base" | "white_clay";
+  files: File[];
+  plan: OrthographicPlanOutput;
+  onProgress?: (msg: string, trace: AgentTraceEntry[]) => void;
+}): Promise<OrchestratedBuildOutput> {
+  const trace: AgentTraceEntry[] = [...opts.plan.trace];
+  const notify = (msg: string) => opts.onProgress?.(msg, [...trace]);
+  const blueprint = opts.plan.blueprint;
+  let resolvedSlug = opts.plan.slug || opts.slug.trim() || "diecast-car";
 
   // 2. 3D Code Architect Agent (+ automatic compile repair if needed)
   notify(`3D Architect (${opts.vault.roles.coder.model}) building Three.js CAD script...`);
@@ -567,4 +593,17 @@ export async function runOrchestratedBuild(opts: {
     trace,
     sourcePhotoCount: opts.files.length,
   };
+}
+
+export async function runOrchestratedBuild(opts: {
+  vault: AgentVaultSettings;
+  name: string;
+  modelNumber: string;
+  slug: string;
+  buildMode: "edition_livery" | "clean_base" | "white_clay";
+  files: File[];
+  onProgress?: (msg: string, trace: AgentTraceEntry[]) => void;
+}): Promise<OrchestratedBuildOutput> {
+  const plan = await prepareOrthographicPlan(opts);
+  return buildFromOrthographicPlan({ ...opts, plan });
 }

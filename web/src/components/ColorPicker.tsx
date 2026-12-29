@@ -34,6 +34,8 @@ interface ColorPickerProps {
   onColorChange: (partName: string, hex: string) => void;
   finishSettings?: FinishSettings;
   onFinishChange?: (next: FinishSettings) => void;
+  surfaceMode?: "diecast" | "white_clay";
+  onSurfaceModeChange?: (mode: "diecast" | "white_clay") => void;
   onReset: () => void;
 }
 
@@ -43,6 +45,8 @@ export function ColorPicker({
   onColorChange,
   finishSettings = DEFAULT_FINISH_SETTINGS,
   onFinishChange,
+  surfaceMode = "diecast",
+  onSurfaceModeChange,
   onReset,
 }: ColorPickerProps) {
   const recolorable = parts.filter((p) => p.recolorable);
@@ -83,6 +87,32 @@ export function ColorPicker({
           Reset paint
         </button>
       </div>
+
+      {onSurfaceModeChange ? (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] text-[var(--muted)]">Display mode</span>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onSurfaceModeChange("diecast")}
+              className={`px-3 py-2 text-left text-[13px] font-medium ${
+                surfaceMode === "diecast" ? "ui-btn" : "ui-btn-ghost"
+              }`}
+            >
+              Default diecast color
+            </button>
+            <button
+              type="button"
+              onClick={() => onSurfaceModeChange("white_clay")}
+              className={`px-3 py-2 text-left text-[13px] font-medium ${
+                surfaceMode === "white_clay" ? "ui-btn" : "ui-btn-ghost"
+              }`}
+            >
+              Plain white 3D model
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {recolorable.map((part) => {
         const activeHex = selectedColors[part.name] ?? "";

@@ -142,6 +142,10 @@ export function CarWorkspace({
                   parts={manifest.parts}
                   selectedColors={selectedColors}
                   finishSettings={finishSettings}
+                  surfaceMode={garageMods.surfaceMode}
+                  onSurfaceModeChange={(surfaceMode) =>
+                    setGarageMods((prev) => ({ ...prev, surfaceMode }))
+                  }
                   onColorChange={(part, hex) =>
                     setSelectedColors((prev) => ({ ...prev, [part]: hex }))
                   }

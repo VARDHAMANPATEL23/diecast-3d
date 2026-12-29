@@ -6,7 +6,14 @@ import { AiProviderSettingsPanel } from "@/components/AiProviderSettings";
 import { apiUrl, buildAiHeaders, loadVaultSettings } from "@/lib/aiSettings";
 import { saveBrowserModel } from "@/lib/browserModels";
 import type { CarManifest } from "@/lib/library";
-import { runOrchestratedBuild, type AgentTraceEntry } from "@/lib/orchestratorRunner";
+import {
+  buildFromOrthographicPlan,
+  prepareOrthographicPlan,
+  type AgentTraceEntry,
+  type OrchestratedBuildOutput,
+  type OrthographicPlanOutput,
+} from "@/lib/orchestratorRunner";
+import { renderOrthographicPanelSvg } from "@/lib/orthographicPanelSvg";
 import type { ThreeCarMetadata } from "@/lib/threeFramework";
 import { compileThreeBuilderToGlb } from "@/lib/threeSandbox";
 
@@ -32,6 +39,10 @@ export function CloudGenerator({
   const [files, setFiles] = useState<File[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [trace, setTrace] = useState<AgentTraceEntry[]>([]);
+  const [pendingPlan, setPendingPlan] = useState<{
+    plan: OrthographicPlanOutput;
+    svgUrl: string;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -68,18 +79,79 @@ export function CloudGenerator({
     return opts.manifest;
   };
 
+  const finalizeOrchestratedOutput = async (
+    out: OrchestratedBuildOutput,
+    preferBrowserOnly: boolean,
+  ) => {
+    setTrace(out.trace);
+    setStatus("Exporting binary .glb & saving to studio library...");
+    const manifest: CarManifest = {
+      schemaVersion: 1,
+      slug: out.slug,
+      name: out.metadata.name,
+      casting: out.metadata.casting,
+      modelNumber: out.metadata.modelNumber,
+      dimensionsMm: out.compiled.validation.dimensionsMm,
+      parts: out.metadata.parts,
+      glbPath: "model.glb",
+      sourcePhotoCount: out.sourcePhotoCount,
+      createdAt: new Date().toISOString(),
+      generator: `orchestrated-${out.critique ? `${out.critique.score}of10` : "three"}`,
+    };
+    const saved = await persistCompiledModel({
+      slug: out.slug,
+      manifest,
+      glb: out.compiled.glb,
+      builderCode: out.builderCode,
+      preferBrowserOnly,
+    });
+    setPendingPlan(null);
+    setStatus(`Compiled ${out.compiled.validation.triangleCount} triangles via multi-agent team.`);
+    if (onGenerated) onGenerated(saved);
+    else router.push(`/car/${saved.slug}`);
+  };
+
+  const handleConfirmBuild = async () => {
+    if (!pendingPlan) return;
+    setBusy(true);
+    setError(null);
+    setStatus("Building multi-section 3D model from confirmed orthographic panels...");
+    try {
+      const vault = loadVaultSettings();
+      const out = await buildFromOrthographicPlan({
+        vault,
+        name,
+        modelNumber,
+        slug: defaultSlug,
+        buildMode,
+        files,
+        plan: pendingPlan.plan,
+        onProgress: (msg, t) => {
+          setStatus(msg);
+          setTrace(t);
+        },
+      });
+      await finalizeOrchestratedOutput(out, vault.executionMode === "direct");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "3D model generation failed.");
+      setStatus(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     setTrace([]);
-    setStatus("Analyzing photos & synthesizing Three.js CAD builder...");
+    setStatus("Analyzing photos & web specs to synthesize orthographic blueprint panels...");
     try {
       const vault = loadVaultSettings();
       const externalBackend = apiUrl("/api/generate") !== "/api/generate";
 
       if (pipelineMode === "multi" && !externalBackend) {
-        const out = await runOrchestratedBuild({
+        const plan = await prepareOrthographicPlan({
           vault,
           name,
           modelNumber,
@@ -91,31 +163,29 @@ export function CloudGenerator({
             setTrace(t);
           },
         });
-        setTrace(out.trace);
-        setStatus("Exporting binary .glb & saving to studio library...");
-        const manifest: CarManifest = {
-          schemaVersion: 1,
-          slug: out.slug,
-          name: out.metadata.name,
-          casting: out.metadata.casting,
-          modelNumber: out.metadata.modelNumber,
-          dimensionsMm: out.compiled.validation.dimensionsMm,
-          parts: out.metadata.parts,
-          glbPath: "model.glb",
-          sourcePhotoCount: out.sourcePhotoCount,
-          createdAt: new Date().toISOString(),
-          generator: `orchestrated-${out.critique ? `${out.critique.score}of10` : "three"}`,
-        };
-        const saved = await persistCompiledModel({
-          slug: out.slug,
-          manifest,
-          glb: out.compiled.glb,
-          builderCode: out.builderCode,
-          preferBrowserOnly: vault.executionMode === "direct",
+        setTrace(plan.trace);
+        if (plan.blueprint) {
+          setPendingPlan({
+            plan,
+            svgUrl: renderOrthographicPanelSvg(plan.blueprint),
+          });
+          setStatus("Orthographic panels ready — review & confirm proportions below to build the 3D model.");
+          return;
+        }
+        const out = await buildFromOrthographicPlan({
+          vault,
+          name,
+          modelNumber,
+          slug: defaultSlug,
+          buildMode,
+          files,
+          plan,
+          onProgress: (msg, t) => {
+            setStatus(msg);
+            setTrace(t);
+          },
         });
-        setStatus(`Compiled ${out.compiled.validation.triangleCount} triangles via multi-agent team.`);
-        if (onGenerated) onGenerated(saved);
-        else router.push(`/car/${saved.slug}`);
+        await finalizeOrchestratedOutput(out, vault.executionMode === "direct");
         return;
       }
 
@@ -384,8 +454,55 @@ export function CloudGenerator({
         disabled={busy || (!name.trim() && !modelNumber.trim() && files.length === 0)}
         className="ui-btn h-12 w-full text-[16px] font-medium disabled:opacity-50"
       >
-        {busy ? "Generating 3D GLB..." : "Generate 3D Model"}
+        {busy
+          ? "Working with agents..."
+          : pipelineMode === "multi"
+            ? "1. Generate orthographic panels"
+            : "Generate 3D Model"}
       </button>
+
+      {pendingPlan?.plan.blueprint ? (
+        <div data-ui className="ui-panel flex flex-col gap-3 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[14px] font-medium text-[var(--ink)]">
+              Orthographic CAD panels ({pendingPlan.plan.blueprint.name})
+            </span>
+            <button
+              type="button"
+              onClick={() => setPendingPlan(null)}
+              className="ui-btn-ghost px-2.5 py-1 text-[12px]"
+            >
+              Reset
+            </button>
+          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={pendingPlan.svgUrl}
+            alt="Extracted 4-view orthographic blueprint panels"
+            className="w-full rounded bg-[#13171d]"
+          />
+          <div className="text-[13px] text-[var(--muted)]">
+            Dimensions: {pendingPlan.plan.blueprint.dimensionsMm.length} ×{" "}
+            {pendingPlan.plan.blueprint.dimensionsMm.width} ×{" "}
+            {pendingPlan.plan.blueprint.dimensionsMm.height} mm · Wheelbase:{" "}
+            {pendingPlan.plan.blueprint.wheelbaseMm} mm
+            {pendingPlan.plan.dimensionsHint ? ` · Web ref: ${pendingPlan.plan.dimensionsHint}` : ""}
+          </div>
+          {pendingPlan.plan.blueprint.keyFeatures.length > 0 ? (
+            <p className="text-[13px] text-[var(--muted)]">
+              Detected features: {pendingPlan.plan.blueprint.keyFeatures.slice(0, 6).join(", ")}
+            </p>
+          ) : null}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleConfirmBuild}
+            className="ui-btn h-11 w-full text-[15px] font-medium disabled:opacity-50"
+          >
+            {busy ? "Building 3D model..." : "2. Confirm panels & build 3D model"}
+          </button>
+        </div>
+      ) : null}
 
       {status ? <p className="text-[14px] text-[var(--accent)]">{status}</p> : null}
       {trace.length > 0 ? (

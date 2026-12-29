@@ -40,6 +40,29 @@ describe("Phase 4 UI components", () => {
     expect(onReset).toHaveBeenCalledTimes(1);
   });
 
+  it("ColorPicker switches between Default diecast color and Plain white 3D model", () => {
+    const onSurfaceModeChange = vi.fn();
+
+    render(
+      <ColorPicker
+        parts={[{ name: "body", recolorable: true }]}
+        selectedColors={{}}
+        surfaceMode="diecast"
+        onSurfaceModeChange={onSurfaceModeChange}
+        onColorChange={vi.fn()}
+        onReset={vi.fn()}
+      />,
+    );
+
+    const whiteBtn = screen.getByRole("button", { name: /Plain white 3D model/i });
+    fireEvent.click(whiteBtn);
+    expect(onSurfaceModeChange).toHaveBeenCalledWith("white_clay");
+
+    const diecastBtn = screen.getByRole("button", { name: /Default diecast color/i });
+    fireEvent.click(diecastBtn);
+    expect(onSurfaceModeChange).toHaveBeenCalledWith("diecast");
+  });
+
   it("ColorPicker labels single recolorable part as 'Tint whole model'", () => {
     render(
       <ColorPicker
