@@ -20,8 +20,8 @@ import { DEFAULT_GARAGE_MODS, type GarageModState } from "@/lib/garageMods";
 const Viewer = dynamic(() => import("@/components/Viewer").then((m) => m.Viewer), {
   ssr: false,
   loading: () => (
-    <div data-ui className="ui-stage flex h-[480px] items-center justify-center p-6">
-      <p className="text-sm text-[var(--muted)]">Loading 3D viewer...</p>
+    <div data-ui className="ui-stage flex h-[480px] items-center justify-center rounded-xl p-6">
+      <p className="text-sm text-muted-foreground">Loading 3D viewer...</p>
     </div>
   ),
 });
@@ -119,7 +119,7 @@ export function CarWorkspace({
       <main className="wrap flex-1 pb-20 pt-4">
         <div className="mb-10">
           <h1 className="section-title max-w-[24ch]">{displayName}</h1>
-          <p className="mt-2 text-sm text-[var(--muted)] nums">
+          <p className="mt-2 text-sm text-muted-foreground nums">
             {manifest?.modelNumber || wiki?.modelNumber || slug}
           </p>
         </div>

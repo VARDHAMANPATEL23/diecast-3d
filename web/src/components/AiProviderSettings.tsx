@@ -1,6 +1,21 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   buildAiHeaders,
   clearAiSettings,
@@ -175,344 +190,326 @@ export function AiProviderSettingsPanel({ onChange }: AiProviderSettingsPanelPro
   return (
     <div data-ui className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[14px] text-[var(--muted)]">
-          Active model: <strong className="font-medium text-[var(--ink)]">{meta.label}</strong>
+        <span className="text-sm text-muted-foreground">
+          Active model: <strong className="font-medium text-foreground">{meta.label}</strong>
           {settings.apiKey.trim() || configuredVaultCount > 0
             ? ` (${Math.max(configuredVaultCount, settings.apiKey.trim() ? 1 : 0)} key saved)`
             : " (server default)"}
         </span>
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="ui-btn-ghost px-3 py-1 text-[14px] font-medium"
-        >
+        <Button type="button" variant="secondary" size="sm" onClick={() => setOpen((v) => !v)}>
           {open ? "Hide key settings" : "API key & model"}
-        </button>
+        </Button>
       </div>
 
       {open ? (
-        <div data-ui className="ui-panel flex flex-col gap-4 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex gap-1.5">
-              <button
-                type="button"
-                onClick={() => setTab("single")}
-                className={`px-3 py-1 text-[13px] font-medium ${
-                  tab === "single" ? "ui-btn" : "ui-btn-ghost"
-                }`}
-              >
-                Quick single key
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab("vault")}
-                className={`px-3 py-1 text-[13px] font-medium ${
-                  tab === "vault" ? "ui-btn" : "ui-btn-ghost"
-                }`}
-              >
-                Multi-agent team &amp; vault
-              </button>
-            </div>
-            <span className="text-[13px] text-[var(--muted)]">
-              {vault.executionMode === "direct" ? "Direct browser execution" : "Hosted server proxy"}
-            </span>
-          </div>
-
-          {tab === "single" ? (
-            <>
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[13px] text-[var(--muted)]">Free tiers (no credit card)</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {freeIds.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => handleProviderChange(id)}
-                      className={`px-2.5 py-1 text-[13px] font-medium ${
-                        settings.provider === id ? "ui-btn" : "ui-btn-ghost"
-                      }`}
-                    >
-                      {PROVIDER_CATALOG[id].label}
-                    </button>
-                  ))}
-                </div>
+        <Card data-ui className="border-border bg-secondary/40">
+          <CardContent className="flex flex-col gap-4 pt-4">
+            <Tabs value={tab} onValueChange={(v) => setTab(v as "single" | "vault")}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <TabsList>
+                  <TabsTrigger value="single">Quick single key</TabsTrigger>
+                  <TabsTrigger value="vault">Multi-agent team &amp; vault</TabsTrigger>
+                </TabsList>
+                <Badge variant="outline">
+                  {vault.executionMode === "direct"
+                    ? "Direct browser execution"
+                    : "Hosted server proxy"}
+                </Badge>
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[13px] text-[var(--muted)]">Paid BYOK providers</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {paidIds.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => handleProviderChange(id)}
-                      className={`px-2.5 py-1 text-[13px] font-medium ${
-                        settings.provider === id ? "ui-btn" : "ui-btn-ghost"
-                      }`}
-                    >
-                      {PROVIDER_CATALOG[id].label}
-                    </button>
-                  ))}
+              <TabsContent value="single" className="mt-3 flex flex-col gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs text-muted-foreground">Free tiers (no credit card)</Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {freeIds.map((id) => (
+                      <Button
+                        key={id}
+                        type="button"
+                        size="sm"
+                        variant={settings.provider === id ? "default" : "outline"}
+                        onClick={() => handleProviderChange(id)}
+                      >
+                        {PROVIDER_CATALOG[id].label}
+                      </Button>
+                    ))}
+                  </div>
                 </div>
-              </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-                <p className="text-[var(--muted)]">{meta.freeNote}</p>
-                <a
-                  href={meta.signupUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-[var(--accent)] underline underline-offset-4 hover:opacity-80"
-                >
-                  {meta.tier === "free" ? `Get ${meta.label} key` : `Open ${meta.label} keys`}
-                </a>
-              </div>
-
-              {settings.provider === "custom" ? (
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="byok-base-url" className="text-[13px] text-[var(--muted)]">
-                    OpenAI-compatible base URL
-                  </label>
-                  <input
-                    id="byok-base-url"
-                    type="url"
-                    value={settings.customBaseUrl ?? ""}
-                    onChange={(e) => update({ ...settings, customBaseUrl: e.target.value })}
-                    placeholder="https://... or http://localhost:11434/v1"
-                    className="ui-input px-3 py-1.5 text-[14px]"
-                  />
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs text-muted-foreground">Paid BYOK providers</Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {paidIds.map((id) => (
+                      <Button
+                        key={id}
+                        type="button"
+                        size="sm"
+                        variant={settings.provider === id ? "default" : "outline"}
+                        onClick={() => handleProviderChange(id)}
+                      >
+                        {PROVIDER_CATALOG[id].label}
+                      </Button>
+                    ))}
+                  </div>
                 </div>
-              ) : null}
 
-              <div className="flex flex-col gap-1">
-                <label htmlFor="byok-model-id" className="text-[14px] text-[var(--muted)]">
-                  Model ID
-                </label>
-                <input
-                  id="byok-model-id"
-                  type="text"
-                  value={settings.model}
-                  onChange={(e) => update({ ...settings, model: e.target.value })}
-                  className="ui-input px-3 py-1.5 text-[14px]"
-                />
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {meta.suggestedModels.map((candidate) => (
-                    <button
-                      key={candidate}
-                      type="button"
-                      onClick={() => update({ ...settings, model: candidate })}
-                      className="ui-swatch px-2 py-0.5 text-[13px]"
-                    >
-                      {candidate}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="byok-api-key" className="text-[14px] text-[var(--muted)]">
-                  Your {meta.label} API key (stored only in this browser)
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    id="byok-api-key"
-                    type="password"
-                    autoComplete="off"
-                    value={settings.apiKey}
-                    onChange={(e) => update({ ...settings, apiKey: e.target.value })}
-                    placeholder={meta.keyPlaceholder}
-                    className="ui-input min-w-[180px] flex-1 px-3 py-1.5 text-[14px]"
-                  />
-                  <button
-                    type="button"
-                    disabled={testState.busy}
-                    onClick={() => handleTestConnection()}
-                    className="ui-btn-ghost px-3 py-1.5 text-[13px] font-medium"
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <p className="text-muted-foreground">{meta.freeNote}</p>
+                  <a
+                    href={meta.signupUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-primary underline underline-offset-4 hover:opacity-80"
                   >
-                    {testState.busy ? "Testing..." : "Test key"}
-                  </button>
-                  {settings.apiKey ? (
-                    <button
+                    {meta.tier === "free" ? `Get ${meta.label} key` : `Open ${meta.label} keys`}
+                  </a>
+                </div>
+
+                {settings.provider === "custom" ? (
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="byok-base-url" className="text-xs text-muted-foreground">
+                      OpenAI-compatible base URL
+                    </Label>
+                    <Input
+                      id="byok-base-url"
+                      type="url"
+                      value={settings.customBaseUrl ?? ""}
+                      onChange={(e) => update({ ...settings, customBaseUrl: e.target.value })}
+                      placeholder="https://... or http://localhost:11434/v1"
+                    />
+                  </div>
+                ) : null}
+
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="byok-model-id" className="text-sm text-muted-foreground">
+                    Model ID
+                  </Label>
+                  <Input
+                    id="byok-model-id"
+                    type="text"
+                    value={settings.model}
+                    onChange={(e) => update({ ...settings, model: e.target.value })}
+                  />
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {meta.suggestedModels.map((candidate) => (
+                      <Button
+                        key={candidate}
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => update({ ...settings, model: candidate })}
+                      >
+                        {candidate}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="byok-api-key" className="text-sm text-muted-foreground">
+                    Your {meta.label} API key (stored only in this browser)
+                  </Label>
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      id="byok-api-key"
+                      type="password"
+                      autoComplete="off"
+                      value={settings.apiKey}
+                      onChange={(e) => update({ ...settings, apiKey: e.target.value })}
+                      placeholder={meta.keyPlaceholder}
+                      className="min-w-[180px] flex-1"
+                    />
+                    <Button
                       type="button"
-                      onClick={() => {
-                        const reset = clearAiSettings();
-                        setTestState({ busy: false, message: null, ok: null });
-                        onChange?.(reset);
-                      }}
-                      className="ui-btn-ghost px-3 py-1.5 text-[13px]"
+                      variant="secondary"
+                      disabled={testState.busy}
+                      onClick={() => handleTestConnection()}
                     >
-                      Clear
-                    </button>
+                      {testState.busy ? "Testing..." : "Test key"}
+                    </Button>
+                    {settings.apiKey ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => {
+                          const reset = clearAiSettings();
+                          setTestState({ busy: false, message: null, ok: null });
+                          onChange?.(reset);
+                        }}
+                      >
+                        Clear
+                      </Button>
+                    ) : null}
+                  </div>
+                  {testState.message ? (
+                    <Alert variant={testState.ok === false ? "destructive" : "default"}>
+                      <AlertDescription>{testState.message}</AlertDescription>
+                    </Alert>
                   ) : null}
                 </div>
-                {testState.message ? (
-                  <p
-                    className={`text-[13px] ${
-                      testState.ok === true
-                        ? "text-[var(--accent)]"
-                        : testState.ok === false
-                          ? "text-[#f0a899]"
-                          : "text-[var(--muted)]"
-                    }`}
-                  >
-                    {testState.message}
+              </TabsContent>
+
+              <TabsContent value="vault" className="mt-3 flex flex-col gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-xs text-muted-foreground">Execution runtime</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant={vault.executionMode === "hosted" ? "default" : "secondary"}
+                      className="justify-start"
+                      onClick={() => setExecutionMode("hosted")}
+                    >
+                      Hosted proxy (all APIs)
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={vault.executionMode === "direct" ? "default" : "secondary"}
+                      className="justify-start"
+                      onClick={() => setExecutionMode("direct")}
+                    >
+                      Direct in browser (BYOK local)
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {vault.executionMode === "hosted"
+                      ? "Requests go through /api/orchestrate with your browser keys (or server .env keys when left blank) and full NVIDIA NIM support."
+                      : "Your browser calls Gemini, OpenRouter, Groq, Mistral, or local Ollama directly without routing API keys through the server."}
                   </p>
-                ) : null}
-              </div>
-            </>
-          ) : (
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[13px] text-[var(--muted)]">Execution runtime</span>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setExecutionMode("hosted")}
-                    className={`px-3 py-2 text-left text-[13px] font-medium ${
-                      vault.executionMode === "hosted" ? "ui-btn" : "ui-btn-ghost"
-                    }`}
-                  >
-                    Hosted proxy (all APIs)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setExecutionMode("direct")}
-                    className={`px-3 py-2 text-left text-[13px] font-medium ${
-                      vault.executionMode === "direct" ? "ui-btn" : "ui-btn-ghost"
-                    }`}
-                  >
-                    Direct in browser (BYOK local)
-                  </button>
                 </div>
-                <p className="text-[13px] text-[var(--muted)]">
-                  {vault.executionMode === "hosted"
-                    ? "Requests go through /api/orchestrate with your browser keys (or server .env keys when left blank) and full NVIDIA NIM support."
-                    : "Your browser calls Gemini, OpenRouter, Groq, Mistral, or local Ollama directly without routing API keys through the server."}
-                </p>
-              </div>
 
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] text-[var(--muted)]">Orchestrator agent roles</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      saveVaultSettings({
-                        ...vault,
-                        roles:
-                          vault.executionMode === "direct"
-                            ? defaultDirectRoles()
-                            : defaultFreeRoles(),
-                      })
-                    }
-                    className="ui-btn-ghost px-2.5 py-1 text-[12px]"
-                  >
-                    Reset free preset
-                  </button>
-                </div>
-                {(["vision", "coder", "critic"] as const).map((role) => {
-                  const assignment = vault.roles[role];
-                  const roleProviders =
-                    vault.executionMode === "direct"
-                      ? allIds.filter((id) => PROVIDER_CATALOG[id].directCorsSupported)
-                      : allIds;
-                  return (
-                    <div key={role} className="grid grid-cols-1 gap-2 sm:grid-cols-12 sm:items-center">
-                      <span className="text-[13px] text-[var(--ink)] sm:col-span-4">
-                        {ROLE_LABELS[role]}
-                      </span>
-                      <select
-                        aria-label={`${role} provider`}
-                        value={assignment.provider}
-                        onChange={(e) => {
-                          const nextProvider = e.target.value as AiProviderId;
-                          saveVaultSettings({
-                            ...vault,
-                            roles: {
-                              ...vault.roles,
-                              [role]: {
-                                provider: nextProvider,
-                                model: PROVIDER_CATALOG[nextProvider].defaultModel,
-                              },
-                            },
-                          });
-                        }}
-                        className="ui-input px-2.5 py-1.5 text-[13px] sm:col-span-4"
-                      >
-                        {roleProviders.map((id) => (
-                          <option key={id} value={id}>
-                            {PROVIDER_CATALOG[id].label}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        aria-label={`${role} model`}
-                        type="text"
-                        value={assignment.model}
-                        onChange={(e) =>
-                          saveVaultSettings({
-                            ...vault,
-                            roles: {
-                              ...vault.roles,
-                              [role]: { ...assignment, model: e.target.value },
-                            },
-                          })
-                        }
-                        className="ui-input px-2.5 py-1.5 text-[13px] sm:col-span-4"
-                      />
-                    </div>
-                  );
-                })}
-              </div>
+                <Separator />
 
-              <div className="flex flex-col gap-2">
-                <span className="text-[13px] text-[var(--muted)]">
-                  Saved keys per provider (stored locally in browser)
-                </span>
-                {freeIds
-                  .filter((id) => id !== "custom")
-                  .map((id) => {
-                    const pMeta = PROVIDER_CATALOG[id];
-                    const msg = vaultTestMsg[id];
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs text-muted-foreground">Orchestrator agent roles</Label>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="xs"
+                      onClick={() =>
+                        saveVaultSettings({
+                          ...vault,
+                          roles:
+                            vault.executionMode === "direct"
+                              ? defaultDirectRoles()
+                              : defaultFreeRoles(),
+                        })
+                      }
+                    >
+                      Reset free preset
+                    </Button>
+                  </div>
+                  {(["vision", "coder", "critic"] as const).map((role) => {
+                    const assignment = vault.roles[role];
+                    const roleProviders =
+                      vault.executionMode === "direct"
+                        ? allIds.filter((id) => PROVIDER_CATALOG[id].directCorsSupported)
+                        : allIds;
                     return (
-                      <div key={id} className="flex flex-col gap-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="min-w-[125px] text-[13px] text-[var(--ink)]">
-                            {pMeta.label}
-                          </span>
-                          <input
-                            aria-label={`${pMeta.label} vault key`}
-                            type="password"
-                            autoComplete="off"
-                            value={vault.keys[id] ?? ""}
-                            onChange={(e) => syncKeyToVault(id, e.target.value)}
-                            placeholder={pMeta.keyPlaceholder}
-                            className="ui-input min-w-[140px] flex-1 px-2.5 py-1 text-[13px]"
-                          />
-                          <a
-                            href={pMeta.signupUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[12px] text-[var(--accent)] underline underline-offset-4"
+                      <div key={role} className="grid grid-cols-1 gap-2 sm:grid-cols-12 sm:items-center">
+                        <span className="text-xs text-foreground sm:col-span-4">
+                          {ROLE_LABELS[role]}
+                        </span>
+                        <div className="sm:col-span-4">
+                          <Select
+                            value={assignment.provider}
+                            onValueChange={(val) => {
+                              const nextProvider = val as AiProviderId;
+                              saveVaultSettings({
+                                ...vault,
+                                roles: {
+                                  ...vault.roles,
+                                  [role]: {
+                                    provider: nextProvider,
+                                    model: PROVIDER_CATALOG[nextProvider].defaultModel,
+                                  },
+                                },
+                              });
+                            }}
                           >
-                            Get key
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => handleTestConnection(id)}
-                            className="ui-btn-ghost px-2.5 py-1 text-[12px]"
-                          >
-                            Test
-                          </button>
+                            <SelectTrigger aria-label={`${role} provider`} className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {roleProviders.map((id) => (
+                                <SelectItem key={id} value={id}>
+                                  {PROVIDER_CATALOG[id].label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
                         </div>
-                        {msg ? <span className="text-[12px] text-[var(--muted)]">{msg}</span> : null}
+                        <Input
+                          aria-label={`${role} model`}
+                          type="text"
+                          value={assignment.model}
+                          onChange={(e) =>
+                            saveVaultSettings({
+                              ...vault,
+                              roles: {
+                                ...vault.roles,
+                                [role]: { ...assignment, model: e.target.value },
+                              },
+                            })
+                          }
+                          className="sm:col-span-4"
+                        />
                       </div>
                     );
                   })}
-              </div>
-            </div>
-          )}
-        </div>
+                </div>
+
+                <Separator />
+
+                <div className="flex flex-col gap-2">
+                  <Label className="text-xs text-muted-foreground">
+                    Saved keys per provider (stored locally in browser)
+                  </Label>
+                  {freeIds
+                    .filter((id) => id !== "custom")
+                    .map((id) => {
+                      const pMeta = PROVIDER_CATALOG[id];
+                      const msg = vaultTestMsg[id];
+                      return (
+                        <div key={id} className="flex flex-col gap-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="min-w-[125px] text-xs text-foreground">
+                              {pMeta.label}
+                            </span>
+                            <Input
+                              aria-label={`${pMeta.label} vault key`}
+                              type="password"
+                              autoComplete="off"
+                              value={vault.keys[id] ?? ""}
+                              onChange={(e) => syncKeyToVault(id, e.target.value)}
+                              placeholder={pMeta.keyPlaceholder}
+                              className="min-w-[140px] flex-1"
+                            />
+                            <a
+                              href={pMeta.signupUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs text-primary underline underline-offset-4"
+                            >
+                              Get key
+                            </a>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="xs"
+                              onClick={() => handleTestConnection(id)}
+                            >
+                              Test
+                            </Button>
+                          </div>
+                          {msg ? <span className="text-xs text-muted-foreground">{msg}</span> : null}
+                        </div>
+                      );
+                    })}
+                </div>
+              </TabsContent>
+            </Tabs>
+          </CardContent>
+        </Card>
       ) : null}
     </div>
   );

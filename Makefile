@@ -1,4 +1,4 @@
-.PHONY: setup test test-slow test-e2e lint dev build
+.PHONY: setup test test-slow lint dev build
 
 export PATH := $(HOME)/.bun/bin:$(PATH)
 
@@ -16,9 +16,6 @@ test:
 
 test-slow:
 	$(PYTEST) -m slow
-
-test-e2e:
-	cd web && NODE_PATH="$(CURDIR)/web/node_modules" bunx playwright test
 
 lint:
 	$(RUFF) check pipeline

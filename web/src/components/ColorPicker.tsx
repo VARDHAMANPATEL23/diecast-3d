@@ -1,5 +1,10 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Slider } from "@/components/ui/slider";
 import type { ManifestPart } from "@/lib/library";
 
 export const PAINT_SWATCHES = [
@@ -52,9 +57,11 @@ export function ColorPicker({
   const recolorable = parts.filter((p) => p.recolorable);
   if (recolorable.length === 0) {
     return (
-      <div data-ui className="ui-panel p-4">
-        <p className="text-[14px] text-[var(--muted)]">No recolorable parts declared in manifest.</p>
-      </div>
+      <Card data-ui>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">No recolorable parts declared in manifest.</p>
+        </CardContent>
+      </Card>
     );
   }
 
@@ -74,196 +81,187 @@ export function ColorPicker({
   };
 
   return (
-    <div data-ui className="ui-panel flex flex-col gap-4 p-5">
-      <div className="flex items-center justify-between gap-4">
-        <span className="text-[16px] font-medium text-[var(--ink)]">
+    <Card data-ui className="border-border bg-card">
+      <CardHeader className="items-center">
+        <CardTitle className="text-base font-medium">
           {singleWholeModel ? "Tint whole model" : "Part finish, specular & tint"}
-        </span>
-        <button
-          type="button"
-          onClick={onReset}
-          className="ui-btn-ghost px-3 py-1.5 text-[14px] font-medium"
-        >
-          Reset paint
-        </button>
-      </div>
+        </CardTitle>
+        <CardAction>
+          <Button type="button" variant="secondary" size="sm" onClick={onReset}>
+            Reset paint
+          </Button>
+        </CardAction>
+      </CardHeader>
 
-      {onSurfaceModeChange ? (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] text-[var(--muted)]">Display mode</span>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => onSurfaceModeChange("diecast")}
-              className={`px-3 py-2 text-left text-[13px] font-medium ${
-                surfaceMode === "diecast" ? "ui-btn" : "ui-btn-ghost"
-              }`}
-            >
-              Default diecast color
-            </button>
-            <button
-              type="button"
-              onClick={() => onSurfaceModeChange("white_clay")}
-              className={`px-3 py-2 text-left text-[13px] font-medium ${
-                surfaceMode === "white_clay" ? "ui-btn" : "ui-btn-ghost"
-              }`}
-            >
-              Plain white 3D model
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {recolorable.map((part) => {
-        const activeHex = selectedColors[part.name] ?? "";
-        return (
-          <div key={part.name} className="flex flex-col gap-2.5">
-            {!singleWholeModel && (
-              <span className="text-[14px] font-medium text-[var(--muted)]">
-                Part: {part.name} {activeHex ? `(${activeHex})` : "(original livery texture)"}
-              </span>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              {PAINT_SWATCHES.map((swatch) => {
-                const isSelected = activeHex.toLowerCase() === swatch.hex.toLowerCase();
-                return (
-                  <button
-                    key={swatch.name}
-                    type="button"
-                    aria-label={`${swatch.name}${swatch.hex ? ` (${swatch.hex})` : ""}`}
-                    title={swatch.name}
-                    onClick={() => onColorChange(part.name, swatch.hex)}
-                    className={`flex h-9 items-center gap-2 px-2.5 text-[14px] font-medium transition-transform active:scale-95 ${
-                      isSelected ? "ui-swatch-active" : "ui-swatch"
-                    }`}
-                  >
-                    <span
-                      className="inline-block h-4 w-4 shrink-0"
-                      style={{
-                        backgroundColor: swatch.hex || "transparent",
-                        border: swatch.hex ? "none" : "1px solid #8e948d",
-                      }}
-                    />
-                    <span>{swatch.name}</span>
-                  </button>
-                );
-              })}
-              <label className="ui-swatch flex h-9 cursor-pointer items-center gap-2 px-2.5 text-[14px]">
-                <input
-                  type="color"
-                  aria-label={`Custom colour for ${part.name}`}
-                  value={activeHex || "#d9381e"}
-                  onChange={(e) => onColorChange(part.name, e.target.value)}
-                  className="h-4 w-4 cursor-pointer bg-transparent p-0"
-                />
-                <span>Custom</span>
-              </label>
+      <CardContent className="flex flex-col gap-4">
+        {onSurfaceModeChange ? (
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs text-muted-foreground">Display mode</Label>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant={surfaceMode === "diecast" ? "default" : "secondary"}
+                className="justify-start"
+                onClick={() => onSurfaceModeChange("diecast")}
+              >
+                Default diecast color
+              </Button>
+              <Button
+                type="button"
+                variant={surfaceMode === "white_clay" ? "default" : "secondary"}
+                className="justify-start"
+                onClick={() => onSurfaceModeChange("white_clay")}
+              >
+                Plain white 3D model
+              </Button>
             </div>
           </div>
-        );
-      })}
+        ) : null}
 
-      {onFinishChange ? (
-        <div className="flex flex-col gap-3 pt-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[14px] text-[var(--muted)]">Surface finish:</span>
-            {(["gloss", "spectraflame", "satin", "matte"] as const).map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => applyPreset(preset)}
-                className="ui-swatch px-2.5 py-1 text-[13px] capitalize"
-              >
-                {preset}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1 text-[13px] text-[var(--muted)] nums">
-              <span>
-                Specular roughness ({(finishSettings.roughness ?? 0.22).toFixed(2)})
-              </span>
-              <input
-                type="range"
-                min="0.05"
-                max="1"
-                step="0.01"
-                value={finishSettings.roughness ?? 0.22}
-                onChange={(e) =>
-                  onFinishChange({ ...finishSettings, roughness: parseFloat(e.target.value) })
-                }
-              />
-            </label>
-
-            <label className="flex flex-col gap-1 text-[13px] text-[var(--muted)] nums">
-              <span>
-                Metallic reflection ({(finishSettings.metalness ?? 0.35).toFixed(2)})
-              </span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
-                value={finishSettings.metalness ?? 0.35}
-                onChange={(e) =>
-                  onFinishChange({ ...finishSettings, metalness: parseFloat(e.target.value) })
-                }
-              />
-            </label>
-
-            <label className="flex flex-col gap-1 text-[13px] text-[var(--muted)] nums">
-              <span>Clearcoat gloss ({finishSettings.clearcoat.toFixed(2)})</span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={finishSettings.clearcoat}
-                onChange={(e) =>
-                  onFinishChange({ ...finishSettings, clearcoat: parseFloat(e.target.value) })
-                }
-              />
-            </label>
-
-            <label className="flex flex-col gap-1 text-[13px] text-[var(--muted)] nums">
-              <span>
-                Env reflection ({finishSettings.envIntensity.toFixed(2)}×) · AO ({finishSettings.aoIntensity.toFixed(2)}×)
-              </span>
-              <div className="flex gap-2">
-                <input
-                  type="range"
-                  aria-label="Environment reflection intensity"
-                  min="0.2"
-                  max="2.5"
-                  step="0.05"
-                  value={finishSettings.envIntensity}
-                  onChange={(e) =>
-                    onFinishChange({ ...finishSettings, envIntensity: parseFloat(e.target.value) })
-                  }
-                  className="w-1/2"
-                />
-                <input
-                  type="range"
-                  aria-label="Ambient occlusion intensity"
-                  min="0"
-                  max="1.5"
-                  step="0.05"
-                  value={finishSettings.aoIntensity}
-                  onChange={(e) =>
-                    onFinishChange({ ...finishSettings, aoIntensity: parseFloat(e.target.value) })
-                  }
-                  className="w-1/2"
-                />
+        {recolorable.map((part) => {
+          const activeHex = selectedColors[part.name] ?? "";
+          return (
+            <div key={part.name} className="flex flex-col gap-2.5">
+              {!singleWholeModel && (
+                <span className="text-sm font-medium text-muted-foreground">
+                  Part: {part.name} {activeHex ? `(${activeHex})` : "(original livery texture)"}
+                </span>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {PAINT_SWATCHES.map((swatch) => {
+                  const isSelected = activeHex.toLowerCase() === swatch.hex.toLowerCase();
+                  return (
+                    <Button
+                      key={swatch.name}
+                      type="button"
+                      variant={isSelected ? "default" : "outline"}
+                      aria-label={`${swatch.name}${swatch.hex ? ` (${swatch.hex})` : ""}`}
+                      title={swatch.name}
+                      onClick={() => onColorChange(part.name, swatch.hex)}
+                      className="h-9 gap-2 px-2.5"
+                    >
+                      <span
+                        className="inline-block size-4 shrink-0 rounded-xs"
+                        style={{
+                          backgroundColor: swatch.hex || "transparent",
+                          border: swatch.hex ? "none" : "1px solid currentColor",
+                        }}
+                      />
+                      <span>{swatch.name}</span>
+                    </Button>
+                  );
+                })}
+                <Button variant="outline" asChild className="h-9 cursor-pointer gap-2 px-2.5">
+                  <label>
+                    <input
+                      type="color"
+                      aria-label={`Custom colour for ${part.name}`}
+                      value={activeHex || "#d9381e"}
+                      onChange={(e) => onColorChange(part.name, e.target.value)}
+                      className="size-4 cursor-pointer bg-transparent p-0"
+                    />
+                    <span>Custom</span>
+                  </label>
+                </Button>
               </div>
-            </label>
-          </div>
-        </div>
-      ) : null}
+            </div>
+          );
+        })}
 
-      <p className="text-[14px] leading-relaxed text-[var(--muted)]">
-        Tinting a textured or coated surface multiplies its base material tone and is not a physical repaint.
-      </p>
-    </div>
+        {onFinishChange ? (
+          <>
+            <Separator />
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-muted-foreground">Surface finish:</span>
+                {(["gloss", "spectraflame", "satin", "matte"] as const).map((preset) => (
+                  <Button
+                    key={preset}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => applyPreset(preset)}
+                    className="capitalize"
+                  >
+                    {preset}
+                  </Button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-2 text-xs text-muted-foreground nums">
+                  <Label className="text-xs text-muted-foreground">
+                    Specular roughness ({(finishSettings.roughness ?? 0.22).toFixed(2)})
+                  </Label>
+                  <Slider
+                    min={0.05}
+                    max={1}
+                    step={0.01}
+                    value={[finishSettings.roughness ?? 0.22]}
+                    onValueChange={([v]) => onFinishChange({ ...finishSettings, roughness: v })}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-2 text-xs text-muted-foreground nums">
+                  <Label className="text-xs text-muted-foreground">
+                    Metallic reflection ({(finishSettings.metalness ?? 0.35).toFixed(2)})
+                  </Label>
+                  <Slider
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={[finishSettings.metalness ?? 0.35]}
+                    onValueChange={([v]) => onFinishChange({ ...finishSettings, metalness: v })}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-2 text-xs text-muted-foreground nums">
+                  <Label className="text-xs text-muted-foreground">
+                    Clearcoat gloss ({finishSettings.clearcoat.toFixed(2)})
+                  </Label>
+                  <Slider
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={[finishSettings.clearcoat]}
+                    onValueChange={([v]) => onFinishChange({ ...finishSettings, clearcoat: v })}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-2 text-xs text-muted-foreground nums">
+                  <Label className="text-xs text-muted-foreground">
+                    Env ({finishSettings.envIntensity.toFixed(2)}×) · AO ({finishSettings.aoIntensity.toFixed(2)}×)
+                  </Label>
+                  <div className="flex items-center gap-3">
+                    <Slider
+                      aria-label="Environment reflection intensity"
+                      min={0.2}
+                      max={2.5}
+                      step={0.05}
+                      value={[finishSettings.envIntensity]}
+                      onValueChange={([v]) => onFinishChange({ ...finishSettings, envIntensity: v })}
+                      className="w-1/2"
+                    />
+                    <Slider
+                      aria-label="Ambient occlusion intensity"
+                      min={0}
+                      max={1.5}
+                      step={0.05}
+                      value={[finishSettings.aoIntensity]}
+                      onValueChange={([v]) => onFinishChange({ ...finishSettings, aoIntensity: v })}
+                      className="w-1/2"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        ) : null}
+
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          Tinting a textured or coated surface multiplies its base material tone and is not a physical repaint.
+        </p>
+      </CardContent>
+    </Card>
   );
 }

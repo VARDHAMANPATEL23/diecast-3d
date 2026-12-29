@@ -6,6 +6,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { DEFAULT_FINISH_SETTINGS, type FinishSettings } from "@/components/ColorPicker";
 import {
   DEFAULT_GARAGE_MODS,
@@ -565,32 +567,34 @@ export function Viewer({
 
   if (!glbUrl) {
     return (
-      <div
+      <Card
         data-ui
-        className={`ui-panel flex flex-col justify-between gap-4 p-6 ${
+        className={`flex flex-col justify-between border-border bg-card ${
           compact ? "min-h-[280px]" : "min-h-[420px]"
         }`}
       >
-        <div className="flex flex-col gap-2">
-          <p className="text-lg font-medium text-[var(--ink)]">
-            No 3D mesh built yet for {carName}
+        <CardContent className="flex flex-1 flex-col justify-between gap-4 pt-6">
+          <div className="flex flex-col gap-2">
+            <p className="text-lg font-medium text-foreground">
+              No 3D mesh built yet for {carName}
+            </p>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Use the cloud 3D generator with your casting name, model code, or 3–6 sharp photos in even light to compile an interactive GLB model.
+            </p>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Photo guide: place the car on a plain matte surface, shoot front/side/rear/three-quarter angles, and avoid harsh specular glare.
           </p>
-          <p className="text-sm leading-relaxed text-[var(--muted)]">
-            Use the Gemini 3D generator with your casting name, model code, or 3–6 sharp photos in even light to compile an interactive GLB model.
-          </p>
-        </div>
-        <p className="text-xs text-[var(--muted)]">
-          Photo guide: place the car on a plain matte surface, shoot front/side/rear/three-quarter angles, and avoid harsh specular glare.
-        </p>
-      </div>
+        </CardContent>
+      </Card>
     );
   }
 
   return (
-    <div
+    <Card
       data-ui
       data-model-ready={status === "ready" ? "true" : "false"}
-      className="ui-stage relative flex flex-col overflow-hidden"
+      className="ui-stage relative flex flex-col gap-0 overflow-hidden py-0"
     >
       <div
         ref={containerRef}
@@ -598,22 +602,18 @@ export function Viewer({
         aria-label={`Interactive 3D viewer for ${carName}`}
       />
 
-      <div className="flex items-center justify-between gap-4 px-4 py-3">
-        <span className="text-[14px] text-[var(--muted)]">
+      <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3">
+        <span className="text-sm text-muted-foreground">
           {status === "loading"
             ? "Loading GLB mesh..."
             : status === "error"
               ? errorMsg || "3D render error"
               : "Drag to orbit · Scroll to zoom"}
         </span>
-        <button
-          type="button"
-          onClick={handleResetView}
-          className="ui-btn-ghost px-3 py-1.5 text-[14px] font-medium"
-        >
+        <Button type="button" variant="secondary" size="sm" onClick={handleResetView}>
           Reset view
-        </button>
+        </Button>
       </div>
-    </div>
+    </Card>
   );
 }

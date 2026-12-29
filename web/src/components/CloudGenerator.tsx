@@ -2,6 +2,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { AiProviderSettingsPanel } from "@/components/AiProviderSettings";
 import { apiUrl, buildAiHeaders, loadVaultSettings } from "@/lib/aiSettings";
 import { saveBrowserModel } from "@/lib/browserModels";
@@ -53,7 +58,6 @@ export function CloudGenerator({
     builderCode: string;
     preferBrowserOnly: boolean;
   }) => {
-    // Always store locally in IndexedDB/browser storage so Hosted serverless users never lose builds
     await saveBrowserModel(opts.manifest, opts.glb, opts.builderCode);
 
     if (!opts.preferBrowserOnly) {
@@ -73,7 +77,7 @@ export function CloudGenerator({
           if (saved.manifest) return saved.manifest;
         }
       } catch {
-        // Ignore read-only disk on Vercel/hosted deployments; browser storage already persisted it
+        // Ignore read-only disk on hosted deployments; browser storage already persisted it
       }
     }
     return opts.manifest;
@@ -332,194 +336,214 @@ export function CloudGenerator({
   };
 
   return (
-    <form data-ui onSubmit={handleSubmit} className="ui-dialog flex flex-col gap-4 p-6">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[16px] font-medium text-[var(--ink)]">Build 3D model via Cloud AI</span>
-        <div className="flex gap-1">
-          <button
-            type="button"
-            onClick={() => setMode("spec")}
-            className={`px-2.5 py-1 text-[14px] font-medium ${mode === "spec" ? "ui-btn" : "ui-btn-ghost"}`}
-          >
-            Casting code
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("photos")}
-            className={`px-2.5 py-1 text-[14px] font-medium ${mode === "photos" ? "ui-btn" : "ui-btn-ghost"}`}
-          >
-            Upload photos
-          </button>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="gen-car-name" className="text-[14px] text-[var(--muted)]">
-          Diecast car name
-        </label>
-        <input
-          id="gen-car-name"
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. THE DARK KNIGHT BATMOBILE"
-          className="ui-input px-3 py-2 text-[16px]"
-        />
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="gen-model-no" className="text-[14px] text-[var(--muted)]">
-          Product / casting number
-        </label>
-        <input
-          id="gen-model-no"
-          type="text"
-          value={modelNumber}
-          onChange={(e) => setModelNumber(e.target.value)}
-          placeholder="e.g. JJL13-N7C5"
-          className="ui-input px-3 py-2 text-[16px]"
-        />
-      </div>
-
-      {mode === "photos" ? (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="gen-photos" className="text-[14px] text-[var(--muted)]">
-            Car angles (JPG or PNG, up to 8 MB each)
-          </label>
-          <input
-            id="gen-photos"
-            type="file"
-            multiple
-            accept="image/jpeg,image/png"
-            onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-            className="ui-input px-3 py-2 text-[14px]"
-          />
-          {files.length > 0 ? (
-            <span className="text-[14px] text-[var(--muted)]">{files.length} photo(s) attached</span>
-          ) : null}
-        </div>
-      ) : null}
-
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[14px] text-[var(--muted)]">Agent workflow</span>
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setPipelineMode("multi")}
-            className={`px-3 py-2 text-left text-[13px] font-medium ${pipelineMode === "multi" ? "ui-btn" : "ui-btn-ghost"}`}
-          >
-            Multi-agent team (Vision + Build + Critic)
-          </button>
-          <button
-            type="button"
-            onClick={() => setPipelineMode("single")}
-            className={`px-3 py-2 text-left text-[13px] font-medium ${pipelineMode === "single" ? "ui-btn" : "ui-btn-ghost"}`}
-          >
-            Fast single model
-          </button>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[14px] text-[var(--muted)]">Casting &amp; livery mode</span>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <button
-            type="button"
-            onClick={() => setBuildMode("white_clay")}
-            className={`px-3 py-2 text-left text-[13px] font-medium ${buildMode === "white_clay" ? "ui-btn" : "ui-btn-ghost"}`}
-          >
-            White plain 3D clay
-          </button>
-          <button
-            type="button"
-            onClick={() => setBuildMode("clean_base")}
-            className={`px-3 py-2 text-left text-[13px] font-medium ${buildMode === "clean_base" ? "ui-btn" : "ui-btn-ghost"}`}
-          >
-            Clean base (mod in Garage)
-          </button>
-          <button
-            type="button"
-            onClick={() => setBuildMode("edition_livery")}
-            className={`px-3 py-2 text-left text-[13px] font-medium ${buildMode === "edition_livery" ? "ui-btn" : "ui-btn-ghost"}`}
-          >
-            Edition decals
-          </button>
-        </div>
-      </div>
-
-      <AiProviderSettingsPanel />
-
-      <button
-        type="submit"
-        disabled={busy || (!name.trim() && !modelNumber.trim() && files.length === 0)}
-        className="ui-btn h-12 w-full text-[16px] font-medium disabled:opacity-50"
-      >
-        {busy
-          ? "Working with agents..."
-          : pipelineMode === "multi"
-            ? "1. Generate orthographic panels"
-            : "Generate 3D Model"}
-      </button>
-
-      {pendingPlan?.plan.blueprint ? (
-        <div data-ui className="ui-panel flex flex-col gap-3 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[14px] font-medium text-[var(--ink)]">
-              Orthographic CAD panels ({pendingPlan.plan.blueprint.name})
-            </span>
-            <button
+    <Card data-ui className="border-border bg-card text-card-foreground">
+      <CardHeader className="items-center">
+        <CardTitle className="text-base font-medium">Build 3D model via Cloud AI</CardTitle>
+        <CardAction>
+          <div className="flex gap-1">
+            <Button
               type="button"
-              onClick={() => setPendingPlan(null)}
-              className="ui-btn-ghost px-2.5 py-1 text-[12px]"
+              size="sm"
+              variant={mode === "spec" ? "default" : "secondary"}
+              onClick={() => setMode("spec")}
             >
-              Reset
-            </button>
+              Casting code
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={mode === "photos" ? "default" : "secondary"}
+              onClick={() => setMode("photos")}
+            >
+              Upload photos
+            </Button>
           </div>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={pendingPlan.svgUrl}
-            alt="Extracted 4-view orthographic blueprint panels"
-            className="w-full rounded bg-[#13171d]"
-          />
-          <div className="text-[13px] text-[var(--muted)]">
-            Dimensions: {pendingPlan.plan.blueprint.dimensionsMm.length} ×{" "}
-            {pendingPlan.plan.blueprint.dimensionsMm.width} ×{" "}
-            {pendingPlan.plan.blueprint.dimensionsMm.height} mm · Wheelbase:{" "}
-            {pendingPlan.plan.blueprint.wheelbaseMm} mm
-            {pendingPlan.plan.dimensionsHint ? ` · Web ref: ${pendingPlan.plan.dimensionsHint}` : ""}
-          </div>
-          {pendingPlan.plan.blueprint.keyFeatures.length > 0 ? (
-            <p className="text-[13px] text-[var(--muted)]">
-              Detected features: {pendingPlan.plan.blueprint.keyFeatures.slice(0, 6).join(", ")}
-            </p>
-          ) : null}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleConfirmBuild}
-            className="ui-btn h-11 w-full text-[15px] font-medium disabled:opacity-50"
-          >
-            {busy ? "Building 3D model..." : "2. Confirm panels & build 3D model"}
-          </button>
-        </div>
-      ) : null}
+        </CardAction>
+      </CardHeader>
 
-      {status ? <p className="text-[14px] text-[var(--accent)]">{status}</p> : null}
-      {trace.length > 0 ? (
-        <ul className="flex flex-col gap-1 text-[13px] text-[var(--muted)]">
-          {trace.map((item, idx) => (
-            <li key={`${item.step}-${idx}`}>
-              <strong className="font-medium text-[var(--ink)]">{item.step}</strong> ({item.provider}: {item.model},{" "}
-              {item.latencyMs}ms) — {item.summary}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {error ? (
-        <p className="text-[14px] text-[#f0a899]" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </form>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="gen-car-name" className="text-sm text-muted-foreground">
+              Diecast car name
+            </Label>
+            <Input
+              id="gen-car-name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. THE DARK KNIGHT BATMOBILE"
+              className="h-10 text-base"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="gen-model-no" className="text-sm text-muted-foreground">
+              Product / casting number
+            </Label>
+            <Input
+              id="gen-model-no"
+              type="text"
+              value={modelNumber}
+              onChange={(e) => setModelNumber(e.target.value)}
+              placeholder="e.g. JJL13-N7C5"
+              className="h-10 text-base"
+            />
+          </div>
+
+          {mode === "photos" ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="gen-photos" className="text-sm text-muted-foreground">
+                Car angles (JPG or PNG, up to 8 MB each)
+              </Label>
+              <Input
+                id="gen-photos"
+                type="file"
+                multiple
+                accept="image/jpeg,image/png"
+                onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+                className="h-10 cursor-pointer"
+              />
+              {files.length > 0 ? (
+                <span className="text-sm text-muted-foreground">{files.length} photo(s) attached</span>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-sm text-muted-foreground">Agent workflow</Label>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant={pipelineMode === "multi" ? "default" : "secondary"}
+                className="h-auto justify-start py-2 text-left whitespace-normal"
+                onClick={() => setPipelineMode("multi")}
+              >
+                Multi-agent team (Vision + Build + Critic)
+              </Button>
+              <Button
+                type="button"
+                variant={pipelineMode === "single" ? "default" : "secondary"}
+                className="h-auto justify-start py-2 text-left whitespace-normal"
+                onClick={() => setPipelineMode("single")}
+              >
+                Fast single model
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-sm text-muted-foreground">Casting &amp; livery mode</Label>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Button
+                type="button"
+                variant={buildMode === "white_clay" ? "default" : "secondary"}
+                className="h-auto justify-start py-2 text-left whitespace-normal"
+                onClick={() => setBuildMode("white_clay")}
+              >
+                White plain 3D clay
+              </Button>
+              <Button
+                type="button"
+                variant={buildMode === "clean_base" ? "default" : "secondary"}
+                className="h-auto justify-start py-2 text-left whitespace-normal"
+                onClick={() => setBuildMode("clean_base")}
+              >
+                Clean base (mod in Garage)
+              </Button>
+              <Button
+                type="button"
+                variant={buildMode === "edition_livery" ? "default" : "secondary"}
+                className="h-auto justify-start py-2 text-left whitespace-normal"
+                onClick={() => setBuildMode("edition_livery")}
+              >
+                Edition decals
+              </Button>
+            </div>
+          </div>
+
+          <AiProviderSettingsPanel />
+
+          <Button
+            type="submit"
+            size="lg"
+            disabled={busy || (!name.trim() && !modelNumber.trim() && files.length === 0)}
+            className="h-11 w-full text-base"
+          >
+            {busy
+              ? "Working with agents..."
+              : pipelineMode === "multi"
+                ? "1. Generate orthographic panels"
+                : "Generate 3D Model"}
+          </Button>
+
+          {pendingPlan?.plan.blueprint ? (
+            <Card data-ui className="border-border bg-secondary/40">
+              <CardHeader className="items-center">
+                <CardTitle className="text-sm font-medium">
+                  Orthographic CAD panels ({pendingPlan.plan.blueprint.name})
+                </CardTitle>
+                <CardAction>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => setPendingPlan(null)}
+                  >
+                    Reset
+                  </Button>
+                </CardAction>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={pendingPlan.svgUrl}
+                  alt="Extracted 4-view orthographic blueprint panels"
+                  className="w-full rounded bg-[#13171d]"
+                />
+                <div className="text-xs text-muted-foreground">
+                  Dimensions: {pendingPlan.plan.blueprint.dimensionsMm.length} ×{" "}
+                  {pendingPlan.plan.blueprint.dimensionsMm.width} ×{" "}
+                  {pendingPlan.plan.blueprint.dimensionsMm.height} mm · Wheelbase:{" "}
+                  {pendingPlan.plan.blueprint.wheelbaseMm} mm
+                  {pendingPlan.plan.dimensionsHint ? ` · Web ref: ${pendingPlan.plan.dimensionsHint}` : ""}
+                </div>
+                {pendingPlan.plan.blueprint.keyFeatures.length > 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Detected features: {pendingPlan.plan.blueprint.keyFeatures.slice(0, 6).join(", ")}
+                  </p>
+                ) : null}
+                <Button
+                  type="button"
+                  size="lg"
+                  disabled={busy}
+                  onClick={handleConfirmBuild}
+                  className="h-11 w-full"
+                >
+                  {busy ? "Building 3D model..." : "2. Confirm panels & build 3D model"}
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {status ? <p className="text-sm text-primary">{status}</p> : null}
+          {trace.length > 0 ? (
+            <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
+              {trace.map((item, idx) => (
+                <li key={`${item.step}-${idx}`}>
+                  <strong className="font-medium text-foreground">{item.step}</strong> ({item.provider}: {item.model},{" "}
+                  {item.latencyMs}ms) — {item.summary}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {error ? (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+        </form>
+      </CardContent>
+    </Card>
   );
 }

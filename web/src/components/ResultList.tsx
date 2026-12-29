@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import type { CarManifest } from "@/lib/library";
 import type { WikiSearchResult } from "@/lib/wiki";
 
@@ -30,35 +33,43 @@ export function ResultList({
   return (
     <div className="flex flex-col gap-5">
       {wikiError ? (
-        <div data-ui className="ui-panel flex items-center justify-between gap-4 p-4" role="alert">
-          <span className="text-sm text-[var(--ink)]">{wikiError}</span>
+        <Alert variant="destructive" className="items-center">
+          <AlertDescription>{wikiError}</AlertDescription>
           {onRetry ? (
-            <button type="button" onClick={onRetry} className="ui-btn px-3.5 py-2 text-sm">
-              Retry
-            </button>
+            <AlertAction>
+              <Button type="button" size="sm" onClick={onRetry}>
+                Retry
+              </Button>
+            </AlertAction>
           ) : null}
-        </div>
+        </Alert>
       ) : null}
 
       {libraryModels.length > 0 ? (
         <div className="flex flex-col gap-2">
-          <h3 className="text-[14px] font-medium text-[var(--muted)]">Ready 3D models in studio</h3>
+          <h3 className="text-sm font-medium text-muted-foreground">Ready 3D models in studio</h3>
           <ul className="flex flex-col gap-2">
             {libraryModels.map((model) => (
               <li key={model.slug}>
-                <Link
-                  href={`/car/${model.slug}`}
-                  className="ui-row flex items-center justify-between gap-4 px-4 py-3 transition-transform active:scale-[0.99]"
-                >
-                  <div className="flex flex-col">
-                    <span className="text-[16px] font-medium text-[var(--ink)]">{model.name}</span>
-                    <span className="text-[14px] text-[var(--muted)] nums">
-                      {model.modelNumber || model.casting} · {model.dimensionsMm.length} ×{" "}
-                      {model.dimensionsMm.width} × {model.dimensionsMm.height} mm
-                    </span>
-                  </div>
-                  <span className="ui-btn px-3 py-1.5 text-[14px] font-medium">Open 3D</span>
-                </Link>
+                <Card className="border-border bg-card transition-colors hover:bg-accent/50">
+                  <CardContent className="p-0">
+                    <Link
+                      href={`/car/${model.slug}`}
+                      className="flex items-center justify-between gap-4 px-4 py-3"
+                    >
+                      <div className="flex flex-col">
+                        <span className="text-base font-medium text-foreground">{model.name}</span>
+                        <span className="text-sm text-muted-foreground nums">
+                          {model.modelNumber || model.casting} · {model.dimensionsMm.length} ×{" "}
+                          {model.dimensionsMm.width} × {model.dimensionsMm.height} mm
+                        </span>
+                      </div>
+                      <Button size="sm" asChild>
+                        <span>Open 3D</span>
+                      </Button>
+                    </Link>
+                  </CardContent>
+                </Card>
               </li>
             ))}
           </ul>
@@ -67,26 +78,30 @@ export function ResultList({
 
       {wikiResults.length > 0 ? (
         <div className="flex flex-col gap-2">
-          <h3 className="text-[14px] font-medium text-[var(--muted)]">Hot Wheels Wiki matches</h3>
+          <h3 className="text-sm font-medium text-muted-foreground">Hot Wheels Wiki matches</h3>
           <ul className="flex flex-col gap-2">
             {wikiResults.map((hit) => {
               const slug = slugFromTitle(hit.title);
               return (
                 <li key={hit.pageId}>
-                  <Link
-                    href={`/car/${slug}?title=${encodeURIComponent(hit.title)}`}
-                    className="ui-row flex items-center justify-between gap-4 px-4 py-3 transition-transform active:scale-[0.99]"
-                  >
-                    <div className="flex flex-col gap-0.5">
-                      <span className="text-[16px] font-medium text-[var(--ink)]">{hit.title}</span>
-                      {hit.snippet ? (
-                        <span className="line-clamp-1 text-[14px] text-[var(--muted)]">
-                          {hit.snippet}
-                        </span>
-                      ) : null}
-                    </div>
-                    <span className="text-[14px] font-medium text-[var(--accent)]">Inspect</span>
-                  </Link>
+                  <Card className="border-border bg-card transition-colors hover:bg-accent/50">
+                    <CardContent className="p-0">
+                      <Link
+                        href={`/car/${slug}?title=${encodeURIComponent(hit.title)}`}
+                        className="flex items-center justify-between gap-4 px-4 py-3"
+                      >
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-base font-medium text-foreground">{hit.title}</span>
+                          {hit.snippet ? (
+                            <span className="line-clamp-1 text-sm text-muted-foreground">
+                              {hit.snippet}
+                            </span>
+                          ) : null}
+                        </div>
+                        <span className="text-sm font-medium text-primary">Inspect</span>
+                      </Link>
+                    </CardContent>
+                  </Card>
                 </li>
               );
             })}
@@ -95,8 +110,8 @@ export function ResultList({
       ) : null}
 
       {searchedQuery && !wikiError && wikiResults.length === 0 && libraryModels.length === 0 ? (
-        <p className="text-sm text-[var(--muted)]">
-          No matches found for “{searchedQuery}”. Generate a custom 3D model below using Gemini.
+        <p className="text-sm text-muted-foreground">
+          No matches found for “{searchedQuery}”. Generate a custom 3D model below using AI.
         </p>
       ) : null}
     </div>
